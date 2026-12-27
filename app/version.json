@@ -1,0 +1,15 @@
+{
+ "version": 12,
+ "level": 1,
+ "files": {
+  "index.html": "f806ecb921fe6b9b4953f7249ccfffd0122bf725b50ae6fe984f2c0757f03972",
+  "version.js": "11af34d3cfd2739650a4701ebd67cc7480205fb061ea05c1ce4b06a593939af4",
+  "core.js": "bb93bec7444e50415081bfac1774c38628bb5c954766b12f4487f4f593c6817b",
+  "auth.js": "13ba4dd1d781f586e4c009929a1655abf2d4a3268147fde4e2ec88890f1c109d",
+  "import.js": "50be862b9e3350c7a125dad0ed8413642b5f308b1f624dae435140dfd6ed801b",
+  "sync.js": "dbe36f989deeeb227a50371298e3fd78e296f1c36662d77b9ff4cc699d78f297",
+  "settings.js": "fb4eaab36dc679127135dac25e1e115dcbcd58d0746f3ccb859553a9f1628d95",
+  "chart.js": "970177a9733035a9057a3dbabb3557ce2ab53070e506c8fcd8240e473ddf783b"
+ },
+ "app": "https://github.com/manujjn-cyber/my-stocks/releases"
+}

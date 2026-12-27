@@ -1,0 +1,143 @@
+// Settings of the app, kept on this device for each user.
+const DEFAULTS = {
+  size: '1', font: 'standard', bold: 'no', theme: 'peach',
+  chart: 'candles', candle: 'auto', lines: 'yes',
+  hours: '12', seconds: 'yes',
+  site: 'yahoo', refresh: '5', totals: 'yes',
+  lock: '0', awake: 'no',
+};
+const setKey = 'settings.' + (ME?.file || '');
+const SET = (() => { try { return { ...DEFAULTS, ...JSON.parse(localStorage[setKey] || '{}') }; } catch { return { ...DEFAULTS }; } })();
+if (!['5', '60', '600', '3600', '0'].includes(SET.refresh)) SET.refresh = DEFAULTS.refresh;
+
+const REFRESH = [['5', 'Every 5 seconds'], ['60', 'Every 1 minute'], ['600', 'Every 10 minutes'], ['3600', 'Every 1 hour'], ['0', 'Only when I open the app']]; // in seconds
+const LOOKS = { // all light: the band at the top, its edge, the main button, the chosen stock
+  peach: { name: 'Golden peach', head: '#fdebd3', edge: '#f3d7ad', gold: '#f7c974', pick: '#fdebd3' },
+  gold: { name: 'Light gold', head: '#fff3cf', edge: '#f2dfa0', gold: '#f8d568', pick: '#fff3cf' },
+  rose: { name: 'Rose', head: '#fde6e4', edge: '#f5cbc6', gold: '#f8b9b0', pick: '#fdeceb' },
+  sky: { name: 'Sky blue', head: '#e2f1fd', edge: '#bfdef6', gold: '#a9d6f9', pick: '#e8f4fd' },
+  mint: { name: 'Mint green', head: '#e1f6ea', edge: '#bce5cf', gold: '#a5e0c2', pick: '#e6f7ee' },
+  white: { name: 'White', head: '#ffffff', edge: '#efe4d3', gold: '#f7c974', pick: '#fdf3e4' },
+};
+const OPTIONS = [
+  ['Text and look', [
+    ['size', 'Text size', [['0.9', 'Small'], ['1', 'Normal'], ['1.15', 'Large'], ['1.3', 'Very large']]],
+    ['font', 'Font', [['standard', 'Standard'], ['classic', 'Classic'], ['type', 'Typewriter']]],
+    ['bold', 'Bold text', [['no', 'Off'], ['yes', 'On']]],
+    ['theme', 'Colour', Object.entries(LOOKS).map(([k, l]) => [k, l.name])],
+  ]],
+  ['Chart', [
+    ['chart', 'Chart type', [['candles', 'Candles'], ['line', 'Line']]],
+    ['candle', 'Each candle is', [['auto', 'Automatic'], ['day', '1 day'], ['week', '1 week']]],
+    ['lines', 'Buying, target and stop loss lines', [['yes', 'Show'], ['no', 'Hide']]],
+  ]],
+  ['Clock', [
+    ['hours', 'Time format', [['12', '12 hours'], ['24', '24 hours']]],
+    ['seconds', 'Seconds', [['yes', 'Show'], ['no', 'Hide']]],
+  ]],
+  ['Prices', [
+    ['site', 'Website', SITES.map(s => [s.id, s.name])],
+    ['refresh', 'Refresh price', REFRESH],
+    ['totals', 'Totals at the top', [['yes', 'Show'], ['no', 'Hide']]],
+  ]],
+];
+const FONTS = {
+  standard: '"Segoe UI",Roboto,system-ui,sans-serif',
+  classic: 'Georgia,"Noto Serif",serif',
+  type: 'Consolas,"Droid Sans Mono",monospace',
+};
+
+function applySettings() {
+  const r = document.documentElement;
+  r.style.setProperty('--z', SET.size); r.style.zoom = SET.size;
+  r.style.setProperty('--font', FONTS[SET.font] || FONTS.standard);
+  r.classList.toggle('bold', SET.bold === 'yes');
+  const look = LOOKS[SET.theme] || LOOKS.peach;
+  for (const k of ['head', 'edge', 'gold', 'pick']) r.style.setProperty('--' + k, look[k]);
+  window.Phone?.bar?.(look.head);
+  r.classList.toggle('nototals', SET.totals === 'no');
+  window.Phone?.awake?.(SET.awake === 'yes');
+}
+applySettings();
+
+function change(k, v) {
+  SET[k] = v;
+  try { localStorage[setKey] = JSON.stringify(SET); remember(); } catch {}
+  applySettings();
+  tick.show(); source('');
+  if (data) draw();
+  if (k === 'site') { prices(); quotesAll(); }
+  if (k === 'refresh') { prices(); quotesAll(); }
+}
+
+function openSettings() {
+  const box = $('setBody'), el = (n, p, ...kids) => { const e = Object.assign(document.createElement(n), p); e.append(...kids); return e; };
+  const row = (label, ...kids) => el('div', { className: 'set' }, el('span', { textContent: label }), ...kids);
+  const pick = ([k, label, opts]) => {
+    const g = el('select', {});
+    g.setAttribute('aria-label', label);
+    g.append(...opts.map(([v, t]) => new Option(t, v)));
+    g.value = SET[k]; if (g.selectedIndex < 0) g.selectedIndex = 0;
+    g.onchange = () => change(k, g.value);
+    return row(label, g);
+  };
+  const act = (label, text, fn) => { const b = el('button', { type: 'button', className: 'btn', textContent: text }); b.onclick = () => fn(b); return row(label, b); };
+  const note = t => { $('setNote').textContent = t; };
+  // A step that replaces or removes something asks once more on the same button
+  const sure = (label, text, fn) => act(label, text, async b => {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Press again to confirm'; setTimeout(() => { delete b.dataset.sure; b.textContent = text; }, 5000); return; }
+    delete b.dataset.sure; b.textContent = text; b.disabled = true;
+    try { note(await fn()); } catch (e) { note(e.message); }
+    b.disabled = false;
+  });
+  const section = (title, ...rows) => el('section', {}, el('h3', { textContent: title }), ...rows);
+  note('');
+  box.replaceChildren(...OPTIONS.map(([t, rows]) => section(t, ...rows.map(pick))));
+
+  if (ME && !ME.pin) box.append(section('User', row('Logged in with Google', el('small', { textContent: store.get('email') || ME.name }))));
+  if (ME?.pin) {
+    const input = (label, pin) => {
+      const i = el('input', { type: pin ? 'password' : 'text', maxLength: pin ? 8 : 40 });
+      i.autocomplete = 'off'; if (pin) i.inputMode = 'numeric';
+      return [i, el('label', {}, label, i)];
+    };
+    const [n, nl] = input('Name'), [o, ol] = input('Present PIN', 1), [p, pl] = input('New PIN (empty: keep it)', 1), [q, ql] = input('New PIN again', 1);
+    n.value = ME.name;
+    const f = el('form', { className: 'userForm' }, nl, ol, pl, ql, el('button', { className: 'btn', textContent: 'Save name and PIN' }));
+    f.onsubmit = async e => {
+      e.preventDefault();
+      try { await editUser(n.value, o.value, p.value, q.value); greet(); note('Name and PIN saved.'); }
+      catch (x) { note(x.message); }
+      o.value = p.value = q.value = '';
+    };
+    box.append(section('User', f, pick(['lock', 'Ask for the PIN again after', [['0', 'Only on opening'], ['1', '1 minute away'], ['5', '5 minutes away'], ['15', '15 minutes away']]])));
+  }
+  box.append(section('Your list and backup',
+    row('Saved in', el('small', { textContent: place || 'this device' })),
+    sure('List from before your last change', 'Bring it back', restoreBackup),
+    sure('All stocks in your list', 'Clear all stocks', clearAll)));
+  const more = [];
+  if (window.Phone) more.push(pick(['awake', 'Keep the screen on while the app is open', [['no', 'Off'], ['yes', 'On']]]), act('This app in the phone settings', 'Open', () => Phone.appSettings()));
+  more.push(act('Version ' + VERSION + ', updates by itself', 'Check now', async b => { b.disabled = true; note('Looking for a new version…'); note(await lookForUpdate()); b.disabled = false; }));
+  more.push(sure('Settings on this page', 'Reset all settings', async () => {
+    Object.assign(SET, DEFAULTS); change('site', SET.site); openSettings();
+    return 'All settings are back to normal.';
+  }));
+  box.append(section(window.Phone ? 'Phone and app' : 'App', ...more));
+  if (!$('setDlg').open) $('setDlg').showModal();
+}
+
+async function restoreBackup() {
+  const r = await fetch(excelUrl() + (ME?.file ? '&' : '?') + 'old=1', { cache: 'no-store' });
+  if (!r.ok) throw Error('There is no earlier list yet.');
+  await putExcel(await r.arrayBuffer());
+  await reloadList();
+  return 'The earlier list is back. Do it once more to return to the newer one.';
+}
+async function clearAll() {
+  if (!stocks.length) return 'Your list is already empty.';
+  await saveStocks([], stocks);
+  await reloadList();
+  return 'All stocks are cleared. “Bring it back” returns them.';
+}
+async function reloadList() { stocks = []; cur = null; await loadExcel(); autoSync(); }

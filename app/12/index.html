@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Stocks</title>
+<style>
+:root{--head:#fdebd3;--edge:#f3d7ad;--gold:#f7c974;--pick:#fdebd3;--bg:#fff;--ink:#45392b;--soft:#776854;--line:#f4ebdf;--field:#ead9c1;--buy:#2b6cc4;--target:#16805a;--stop:#c5473c;--up:#35b07c;--down:#ee7f73;--sky:#eaf4fd;--mint:#e6f7ee;--rose:#fdecea;--warn:#fff4c4;--z:1;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:calc(100vh/var(--z));background:var(--bg);color:var(--ink);font:15px/1.45 var(--font,system-ui,sans-serif)}
+.bold body{font-weight:600}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid #e0a23a;outline-offset:2px}
+.btn{min-height:40px;padding:0 16px;border:1px solid var(--field);border-radius:99px;background:#fff;color:var(--ink);font-weight:500;white-space:nowrap}
+.btn:hover{border-color:var(--gold)}.btn.go{background:var(--gold);border-color:var(--gold)}.btn:disabled{opacity:.5}
+/* top band */
+.bar{background:var(--head)}
+.in{max-width:1440px;margin:0 auto;padding:16px 28px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px}
+#hms{font-size:21px;font-weight:500;line-height:1.2;font-variant-numeric:tabular-nums}
+#date{font-size:13px;color:var(--soft)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.drop{position:relative}
+.menu{position:absolute;z-index:6;top:46px;right:0;min-width:230px;padding:6px;background:#fff;border:1px solid var(--edge);border-radius:14px;box-shadow:0 10px 30px rgb(160 110 40/.16)}
+.menu button{display:block;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:none;text-align:left}
+.menu button:hover,.menu button:focus{background:var(--pick)}
+.menu small{display:block;font-size:13px;color:var(--soft)}
+#find{position:relative;display:flex;flex:1 1 280px;max-width:460px}
+#q{flex:1;height:42px;padding:0 92px 0 18px;font:inherit;color:var(--ink);background:#fff;border:1px solid var(--edge);border-radius:99px}
+#q::placeholder{color:#8a7a65}
+#find .btn{position:absolute;right:4px;top:4px;min-height:34px;padding:0 15px;border:0;background:var(--pick)}
+#hits{position:absolute;z-index:5;top:48px;left:0;right:0;max-height:min(60vh,420px);overflow-y:auto;padding:6px;background:#fff;border:1px solid var(--edge);border-radius:14px;box-shadow:0 10px 30px rgb(160 110 40/.16)}
+#hits button{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:none;text-align:left}
+#hits button:hover,#hits button:focus{background:var(--pick)}
+#hits small{flex:none;color:var(--soft);font-size:13px}#hits p{margin:0;padding:12px;color:var(--soft)}
+#hello,#sample,#step{flex-basis:100%;margin:0;font-size:14px;color:var(--soft)}
+#hello{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+#me{font-size:20px;font-weight:500;color:var(--ink)}#me.out{font-size:15px}
+#step{padding:10px 16px;border:1px solid var(--edge);border-radius:12px;background:#fff;color:var(--ink)}#step:empty{display:none}
+#syncBtn{min-height:34px;padding:0 14px;font-size:14px}
+#sample button{min-height:32px;margin-left:8px;padding:0 12px;border:1px solid var(--edge);border-radius:99px;background:#fff;font-size:14px}
+/* totals */
+.tot dl{max-width:1440px;margin:0 auto;padding:22px 28px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tot dl>div{padding:12px 18px;border-radius:16px;background:var(--sky)}
+.tot dl>div:nth-child(2){background:#fff5e2}.tot dl>div:nth-child(3){background:var(--mint)}
+dl{margin:0}dt{font-size:13px;color:var(--soft)}dd{margin:0;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tot dd{font-size:22px;line-height:1.3}.tot small{display:block;font-size:13px;color:var(--soft);line-height:1.35}
+.nototals .tot{display:none}
+/* the stock */
+.app{max-width:1440px;margin:0 auto;padding:26px 28px 32px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 40px}
+.pick{display:none}
+nav{align-self:start;position:sticky;top:16px;max-height:calc(100vh/var(--z) - 32px);overflow-y:auto}
+nav button{display:block;width:100%;min-height:42px;padding:8px 14px;border:0;border-radius:12px;background:none;text-align:left}
+nav button:hover{background:#fff8ee}nav button[aria-current=true]{background:var(--pick);font-weight:500}
+h1{margin:0;font-size:24px;font-weight:500;line-height:1.25}
+#sub{color:var(--soft);font-size:14px;min-height:20px}
+#addThis{margin-top:10px}
+#chart{position:relative;height:44vh;min-height:250px;max-height:480px;margin:8px 0 4px}
+svg{display:block;width:100%;height:100%;touch-action:pan-y}svg text{font-size:12px;fill:var(--soft)}
+#msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--soft)}#msg:empty{display:none}
+#ranges{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 0}
+#ranges button,#zoom button{min-height:34px;min-width:40px;padding:0 12px;border:1px solid transparent;border-radius:99px;background:none;font-size:14px;color:var(--soft)}
+#ranges button:hover,#zoom button:hover:enabled{background:#fff8ee}
+#ranges button[aria-pressed=true]{background:var(--pick);color:var(--ink);font-weight:500}
+#under{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;margin-bottom:16px;min-height:36px}
+#kind{font-size:13px;color:var(--soft)}
+#zoom{display:flex;gap:6px}#zoom button{border-color:var(--field)}#zoom button:disabled{opacity:.4;cursor:default}
+#svg{cursor:crosshair;user-select:none;-webkit-user-select:none}
+main dl{display:grid;grid-template-columns:1.3fr repeat(3,minmax(0,1fr)) 1.35fr;gap:12px}
+main dl>div{padding:12px 16px;border-radius:16px}
+main dl>div:nth-child(1){padding-left:0}
+main dl>div:nth-child(2){background:var(--sky)}main dl>div:nth-child(3){background:var(--mint)}main dl>div:nth-child(4){background:var(--rose)}main dl>div:nth-child(5){background:#fff5e2}
+main dd{font-size:19px}#price{font-size:30px;line-height:1.2}#asof{font-size:13px;color:var(--soft)}
+#live{margin-left:6px;padding:1px 9px;border-radius:99px;background:#f7f1e8;font-size:12px}#live.on{background:#d5f3e3;color:#0f6b49}#live:empty{display:none}
+#buy{color:var(--buy)}#target{color:var(--target)}#stop,#time.over{color:var(--stop)}
+#rest{margin:1px 0 0;font-size:14px;line-height:1.35;color:var(--soft)}#rest span{white-space:nowrap}
+footer{margin-top:26px;font-size:13px;line-height:1.5;color:#7d6e5b;overflow-wrap:anywhere}
+footer p{margin:0 0 6px;max-width:95ch}
+select{height:40px;padding:0 12px;font:inherit;color:inherit;background:#fff;border:1px solid var(--field);border-radius:10px}
+footer select,footer button{height:34px;margin:0 10px 4px 2px;padding:0 10px;font-size:13px;border:1px solid var(--field);border-radius:10px;background:#fff}
+/* windows */
+dialog{width:min(1080px,calc(100vw/var(--z) - 24px));max-height:calc(100dvh/var(--z) - 24px);padding:24px;border:0;border-radius:20px;background:#fff;color:inherit;box-shadow:0 20px 60px rgb(160 110 40/.22)}
+dialog::backdrop{background:rgb(200 160 100/.28)}
+h2{margin:0;font-size:20px;font-weight:500}dialog p{margin:4px 0 16px;color:var(--soft)}
+.r{display:grid;grid-template-columns:1.9fr .7fr 1fr 1fr 1fr 1.35fr 1.1fr 40px;gap:8px;margin-bottom:8px}
+.r.top{font-size:13px;color:var(--soft)}.r label span{display:none}
+.r input,.userForm input,#gf input,#gf select{width:100%;height:42px;padding:0 12px;font:inherit;color:inherit;background:#fff;border:1px solid var(--field);border-radius:10px}
+.r input.look{background:var(--warn);border-color:#e0b43a}
+.r button{border:0;background:none;font-size:22px;line-height:1;color:var(--soft)}
+#more{border:0;padding:0;color:#8a5a06}
+.end{display:flex;gap:10px;position:sticky;bottom:-24px;margin-bottom:-24px;padding:14px 0 22px;background:#fff}
+#err,#gerr{color:var(--stop)!important;font-weight:500}#err:empty,#gerr:empty{display:none}
+#setDlg{width:min(560px,calc(100vw/var(--z) - 24px))}
+#setDlg header{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-24px;z-index:1;margin:-24px -24px 0;padding:16px 24px;background:var(--head)}
+#setBody section{padding:18px 0 8px}#setBody section+section{border-top:1px solid var(--line)}
+#setBody h3{margin:0 0 6px;font-size:15px;font-weight:600;color:#8a5a06}
+.set{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;padding:5px 0}
+.set>span{flex:1 1 150px}.set select{width:180px}.set small{font-size:13px;color:var(--soft);overflow-wrap:anywhere;max-width:100%}
+.userForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end;padding:4px 0 10px}
+.userForm label{font-size:13px;color:var(--soft)}.userForm input{display:block;margin-top:3px;font-size:15px;color:var(--ink)}
+.userForm .btn{justify-self:start}
+#setNote{position:sticky;bottom:-24px;margin:8px -24px -24px;padding:12px 24px;background:#fff5e2;color:var(--ink)}#setNote:empty{display:none}
+#gate{padding:44px 20px}
+#ggoogle{min-height:46px}#gf #gor{text-align:center;font-size:14px}#gok{min-height:46px}
+#gf{max-width:340px;margin:0 auto;display:grid;gap:16px}#gf p{margin:0;color:var(--soft)}#gf label{display:grid;gap:4px;font-size:14px;color:var(--soft)}#gf input,#gf select{height:46px;font-size:16px;color:var(--ink)}
+.links{display:flex;flex-wrap:wrap;gap:0 20px}.links button{min-height:40px;padding:0;border:0;background:none;color:#8a5a06}
+.locked .tot,.locked .app,.locked .acts,.locked #hello,.locked #sample,.locked #find{display:none}
+@media(max-width:859px){
+ .in{padding:14px 18px;gap:12px}
+ .in>div:first-child{flex:1 1 100%;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+ #hms{font-size:19px}
+ #find{flex-basis:100%;max-width:none}
+ .acts{margin:0;flex-basis:100%}.acts .btn{padding:0 14px}
+ .acts .drop:first-child .menu{left:0;right:auto}
+ .tot dl{padding:18px 18px 0;gap:8px}.tot dl>div{padding:10px 12px}.tot dd{font-size:17px}
+ .app{display:block;padding:20px 18px 28px}nav{display:none}
+ #ranges{gap:2px;justify-content:space-between}#ranges button{padding:0 8px;min-height:40px}#zoom button{min-height:40px;min-width:44px}
+ .pick{display:block;margin-bottom:18px}.pick select{width:100%;height:46px;border-radius:14px;font-size:16px}
+ h1{font-size:21px}#chart{height:38vh}
+ main dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ main dl>div:nth-child(1){grid-column:1/-1;padding:4px 0}
+ dialog{padding:20px}
+ .r.top{display:none}
+ .r{grid-template-columns:repeat(6,minmax(0,1fr));padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+ .r label{grid-column:span 3}.r label:first-child{grid-column:span 5}.r button{order:1;align-self:end;height:42px}.r label:nth-child(n+2){order:2}
+ .r label span{display:block;font-size:13px;color:var(--soft)}
+ .userForm{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="bar"><div class="in">
+ <div><div id="hms">&nbsp;</div><div id="date">&nbsp;</div></div>
+ <form id="find" role="search"><input id="q" type="search" autocomplete="off" placeholder="Search any NSE or BSE stock" aria-label="Search any NSE or BSE stock"><button class="btn">Search</button><div id="hits" hidden></div></form>
+ <div class="acts">
+  <div class="drop"><button class="btn go" type="button" aria-haspopup="true" aria-expanded="false">Add stocks ▾</button><div class="menu" hidden><button type="button" id="enter">Enter stocks<small>Type or change your list</small></button><button type="button" id="addBtn">Import file<small>Excel, XML, PDF or JPG</small></button></div></div>
+  <button class="btn" type="button" id="setBtn">Settings</button>
+  <button class="btn" type="button" id="login">Login</button>
+ </div>
+ <div id="hello"><b id="me"></b><span id="who" role="status"></span><button class="btn" type="button" id="syncBtn" hidden>Sync now</button></div>
+ <p id="sample" hidden>These are sample stocks. <button class="btn" id="clear">Clear sample stocks</button></p>
+ <p id="step" role="status"></p>
+</div></header>
+<section id="gate" hidden>
+ <form id="gf" autocomplete="off">
+  <h1 id="gt">Login</h1>
+  <p id="gp"></p>
+  <button class="btn go" type="button" id="ggoogle">Login with Google</button>
+  <p id="gor">or with name and PIN</p>
+  <label id="gu">User<select id="user"></select></label>
+  <label id="gn">Name<input id="newName" maxlength="40"></label>
+  <label id="pinRow">PIN<input id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+  <label id="ga">PIN again<input id="pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="off"></label>
+  <p id="gerr" role="alert"></p>
+  <button class="btn" id="gok">Login</button>
+  <div class="links"><button type="button" id="gswitch">New user</button><button type="button" id="gforgot">Forgot PIN?</button><button type="button" id="gcancel">Cancel</button></div>
+ </form>
+</section>
+<section class="tot" aria-label="Total"><dl>
+ <div><dt>Total stocks</dt><dd id="tn">–</dd><small id="tns"></small></div>
+ <div><dt>Total value</dt><dd id="tv">–</dd><small id="tvs">at buying price</small></div>
+ <div><dt>Total portfolio</dt><dd id="tp">–</dd><small id="tps">at today price</small></div>
+</dl></section>
+<div class="app">
+ <nav id="list" aria-label="Stocks"></nav>
+ <div class="pick"><select id="sel" aria-label="Select stock"></select></div>
+ <main>
+  <h1 id="name"></h1>
+  <div id="sub"></div>
+  <button class="btn go" id="addThis" hidden>Add to my stocks</button>
+  <div id="ranges" role="group" aria-label="Time on the chart"></div>
+  <div id="chart"><svg id="svg" role="img" aria-label="Price chart"></svg><div id="msg">Loading…</div></div>
+  <div id="under"><span id="kind"></span><span id="zoom" role="group" aria-label="Zoom"><button type="button" id="zout" aria-label="Zoom out">−</button><button type="button" id="zin" aria-label="Zoom in">+</button><button type="button" id="full">Full</button></span></div>
+  <dl>
+   <div><dt>Today price <span id="live"></span></dt><dd id="price">–</dd><div id="asof" style="border:0;padding:0"></div></div>
+   <div><dt>Buying price</dt><dd id="buy">–</dd></div>
+   <div><dt>Target price</dt><dd id="target">–</dd></div>
+   <div><dt>Stop loss</dt><dd id="stop">–</dd></div>
+   <div><dt id="timeLabel">Time</dt><dd id="time">–</dd><p id="rest"></p></div>
+  </dl>
+  <input type="file" id="file" hidden accept=".xlsx,.xls,.xlsm,.xlsb,.csv,.xml,.pdf,.jpg,.jpeg,.png,.webp">
+  <footer>
+   <p id="src"></p>
+   <p id="sites"></p>
+   <p>How it works: each time you open the app, it reads the latest price first. After that it reads again as often as you choose above; “every 5 seconds” works while the market is open (Monday to Friday, 9:15 am to 3:30 pm). If the chosen website does not answer or does not have the stock, the app takes the next one by itself and says so here. NSE and BSE do not let apps read their own websites, so their prices come through these websites. The time under the price is the exact time of that price.</p>
+   <p id="foot"></p>
+  </footer>
+ </main>
+</div>
+<dialog id="setDlg" aria-labelledby="st">
+ <header><h2 id="st">Settings</h2><button class="btn go" id="setClose">Done</button></header>
+ <div id="setBody"></div>
+ <p id="setNote" role="status"></p>
+</dialog>
+<dialog id="dlg" aria-labelledby="dt">
+ <h2 id="dt"></h2>
+ <p id="tip"></p>
+ <div class="r top"><span>Stock name</span><span>Quantity</span><span>Buying price</span><span>Target price</span><span>Stop loss</span><span>Buying date</span><span>Time</span></div>
+ <div id="rows"></div>
+ <button class="btn" id="more">+ Add another stock</button>
+ <p id="err" role="alert"></p>
+ <div class="end"><button class="btn go" id="save">Save to Excel</button><button class="btn" id="cancel">Cancel</button></div>
+</dialog>
+<script src="xlsx.js"></script>
+<script src="keep.js"></script>
+<script src="google.js"></script>
+<script src="version.js"></script>
+<script src="core.js"></script>
+<script src="auth.js"></script>
+<script src="import.js"></script>
+<script src="sync.js"></script>
+<script src="settings.js"></script>
+<script src="chart.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let place='',stocks=[],cur=null,data=null,token=0;
+const money=(v,c)=>v==null?'–':((c||'INR')==='INR'?'₹':c+' ')+v.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const day=(t,o)=>new Date(t*1000).toLocaleString('en-GB',{timeZone:'Asia/Kolkata',...o});
+
+async function loadExcel(){
+  let r;
+  try{r=await fetch(excelUrl(),{cache:'no-store'})}catch{return say('The app has closed. Please open it again.')}
+  if(!r.ok)return say(await r.text());
+  {const f=place=decodeURIComponent(r.headers.get('X-File')||'');$('foot').textContent=f?'Your list is saved in: '+f:''}
+  let next;
+  try{next=readStocks(XLSX,await r.arrayBuffer())}catch{return say('This Excel file could not be read.')}
+  if(!next.length){stocks=[];$('sample').hidden=true;menu();totals();if(cur?.preview)return;cur=null;blank();return say('No stocks yet. Search for a stock above, or press Add stocks.')}
+  if(JSON.stringify(next)===JSON.stringify(stocks))return;
+  stocks=next;
+  if(cur?.preview){menu();totals();quotesAll();$('sample').hidden=!stocks.some(isSampleRow);$('sel').selectedIndex=-1;return}
+  let last=cur?.name;try{last=last||localStorage.last}catch{}
+  menu();totals();quotesAll();
+  $('sample').hidden=!stocks.some(isSampleRow);
+  show(stocks.find(s=>s.name===last)||stocks[0]);
+}
+function blank(){
+  token++;data=null;$('svg').replaceChildren();
+  clearTimeout(timer);for(const id of['name','sub','asof','kind','src','live'])$(id).textContent='';
+  for(const id of['price','buy','target','stop','time'])$(id).textContent='–';
+  $('rest').textContent='';$('timeLabel').textContent='Time';
+}
+// Totals: quantity x price. A stock without quantity or price is named, not guessed.
+const quotes=new Map();let round=0;
+function totals(){
+  const q=stocks.filter(s=>s.qty>0),none=stocks.length-q.length,r=v=>'₹'+Math.round(v).toLocaleString('en-IN');
+  $('tn').textContent=stocks.length;
+  $('tns').textContent=q.length?q.reduce((a,s)=>a+s.qty,0).toLocaleString('en-IN')+' shares':'';
+  const left=none?none+' without quantity':'';
+  if(!q.length){$('tv').textContent=$('tp').textContent='–';$('tvs').textContent=$('tps').textContent=stocks.length?'enter quantity to see this':'';return}
+  const b=q.filter(s=>s.buy!=null);
+  $('tv').textContent=r(b.reduce((a,s)=>a+s.qty*s.buy,0));
+  $('tvs').textContent=['at buying price',left,b.length<q.length&&(q.length-b.length)+' without buying price'].filter(Boolean).join(', ');
+  const wait=q.some(s=>!quotes.has(s.name)),ok=q.filter(s=>quotes.get(s.name)?.currency==='INR'),bad=q.filter(s=>!ok.includes(s));
+  $('tp').textContent=wait?'…':ok.length?r(ok.reduce((a,s)=>a+s.qty*quotes.get(s.name).price,0)):'–';
+  $('tps').textContent=wait?'getting today price':['at today price',left,bad.length&&'price missing: '+bad.map(s=>s.name).join(', ')].filter(Boolean).join(', ');
+}
+async function quotesAll(){
+  const me=++round,todo=stocks.filter(s=>s.qty>0&&s!==cur);
+  await Promise.all([0,1,2].map(async()=>{
+    while(todo.length&&me===round){
+      const s=todo.shift();
+      try{const d=await getPrices(s.name,apiGet,SET.site);quotes.set(s.name,{price:d.price,currency:d.currency})}catch{if(!quotes.has(s.name))quotes.set(s.name,null)}
+      if(me===round)totals();
+    }
+  }));
+}
+function menu(){
+  $('sel').replaceChildren(...stocks.map((s,i)=>new Option(s.name,i)));
+  $('list').replaceChildren(...stocks.map(s=>{const b=document.createElement('button');b.textContent=s.name;b.onclick=()=>show(s);return b}));
+}
+$('sel').onchange=e=>show(stocks[e.target.value]);
+
+function show(s){
+  cur=s;data=null;view=null;bars=null;
+  if(!s.preview)try{localStorage.last=s.name}catch{}
+  $('addThis').hidden=true;
+  const i=stocks.indexOf(s);
+  $('sel').selectedIndex=i;
+  [...$('list').children].forEach((b,j)=>b.setAttribute('aria-current',i===j));
+  $('name').textContent=s.preview||s.name;$('sub').textContent='';
+  $('price').textContent='–';$('asof').textContent=$('live').textContent='';
+  $('buy').textContent=money(s.buy);$('target').textContent=money(s.target);$('stop').textContent=money(s.stop);
+  showTime();
+  $('svg').replaceChildren();$('kind').textContent='';say('Loading…');
+  prices();
+}
+const clock=t=>new Date(t).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true});
+let timer=0;
+const every=()=>SET.refresh==='0'?0:SET.refresh==='5'&&!marketHours(Date.now())?600000:Math.max(60,+SET.refresh)*1000; // full refresh; 0 means only on opening
+async function prices(){
+  const s=cur,t=++token;if(!s)return;
+  clearTimeout(timer);
+  let note='';
+  try{
+    const d=await getPrices(s.name,apiGet,SET.site);
+    if(t!==token)return;
+    data=d;data.read=Date.now();say('');quotes.set(s.name,{price:d.price,currency:d.currency});totals();
+    $('sub').textContent=d.company+' · '+d.exchange;
+    showPrice();
+    for(const k of['buy','target','stop'])$(k).textContent=money(s[k],d.currency);
+    $('addThis').hidden=!s.preview;
+    draw();if(intraday())loadBars();
+  }catch(e){
+    if(t!==token)return;
+    if(data)note='The last refresh at '+clock(Date.now())+' failed, so this is the price from before. ';
+    else{
+      if(!quotes.has(s.name)){quotes.set(s.name,null);totals()}
+      say(e.message==='notfound'&&s.preview?'There are no recent prices for this stock. It may be suspended or no longer listed.':e.message==='notfound'?'“'+s.name+'” was not found on any of the websites. Write its NSE symbol, for example TCS or HDFCBANK.':'No website answered. Check the internet connection.');
+    }
+  }
+  if(every())timer=setTimeout(()=>{if(!document.hidden){prices();quotesAll()}},every());
+  source(note);
+}
+// Every 5 seconds while the market is open: only the latest prices, for the shown stock and the totals
+let busy=false;
+async function live(){
+  if(busy||SET.refresh!=='5'||!data||!cur||!marketHours(Date.now()))return;
+  busy=true;
+  const s=cur,d=data;
+  try{
+    let q=null;
+    if(d.site==='yahoo'){
+      const own=stocks.filter(x=>x.qty>0&&found[x.name]),got=await liveYahoo([...new Set([found[s.name],...own.map(x=>found[x.name])].filter(Boolean))],apiGet);
+      for(const x of own){const g=got.get(found[x.name]);if(g)quotes.set(x.name,g)}
+      q=got.get(found[s.name]);
+    }else if(d.site==='mc')q=await liveMoneycontrol(foundMc[s.name][0],apiGet);
+    else q=await SITES.find(x=>x.id===d.site).now(listing[s.name],apiGet);
+    if(s!==cur||d!==data)return;
+    if(!q)throw Error('none');
+    quotes.set(s.name,q);totals();
+    if(q.time>=d.time||d.dayOnly){
+      const changed=q.price!==d.price;
+      d.price=q.price;d.time=q.time;d.dayOnly=false;d.read=Date.now();addLive(d.points,q);
+      const m=range==='today'&&base();
+      if(m&&istDay(q.time)===istDay(m.at(-1).t))addMinute(m,q);
+      if(changed)draw();
+      if(intraday()&&Date.now()-(bars?.read||0)>60000)loadBars();
+    }
+    showPrice();
+    source('');
+  }catch{
+    if(s===cur&&d===data&&Date.now()-d.read>20000)prices(); // no live answer for 20 seconds: full refresh, which also switches the website
+  }finally{busy=false}
+}
+// Today price with its exact time, and whether it is live
+function showPrice(){
+  const d=data;$('price').textContent=money(d.price,d.currency);
+  const late=Date.now()/1000-d.time,on=marketHours(Date.now())&&d.currency==='INR'&&!d.dayOnly;
+  $('live').textContent=!on?'Market closed':late<150?'Live':late<3600?Math.round(late/60)+' minutes late':'No trading now';
+  $('live').className=on&&late<150?'on':'';
+  $('asof').textContent='as on '+day(d.time,{day:'numeric',month:'short',year:'numeric',...(d.dayOnly?{}:{hour:'numeric',minute:'2-digit',second:'2-digit',hour12:SET.hours!=='24'})});
+}
+// The small print: which website, when it was read, when it is read next, and the other websites to switch to
+function source(note){
+  const next=every()&&data?Math.max(Date.now(),data.read+every()):0,fast=SET.refresh==='5'&&marketHours(Date.now());
+  $('src').textContent=data?note+'Price and chart from '+data.siteName+', '+data.exchange+' listing. Read at '+clock(data.read)+(fast?', updating every 5 seconds.':next?', next refresh at '+clock(next)+'.':'. It refreshes when you open the app.')
+    +data.failed.map(f=>' '+f.name+' '+f.why+', so the app switched.').join(''):note;
+  if($('sites').contains(document.activeElement))return; // the user is choosing: leave the lists alone
+  const w=document.createElement('select');w.setAttribute('aria-label','Website');w.append(...SITES.map(s=>new Option(s.name,s.id)));w.value=SET.site;
+  w.onchange=()=>{const n=w.selectedOptions[0].text;change('site',w.value);$('src').textContent='Asking '+n+'…'};
+  const p=document.createElement('select');p.setAttribute('aria-label','Refresh price');p.append(...REFRESH.map(([v,t])=>new Option(t,v)));p.value=SET.refresh;p.onchange=()=>change('refresh',p.value);
+  const now=document.createElement('button');now.type='button';now.textContent='Refresh now';now.onclick=()=>{$('src').textContent='Refreshing…';prices();quotesAll()};
+  $('sites').replaceChildren('Website ',w,' Refresh ',p,' ',now);
+}
+const apiGet=async p=>{const r=await fetch(p,{cache:'no-store'});if(r.status===404)return null;if(!r.ok)throw Error('net');return r.json()};
+const say=m=>{$('msg').textContent=m};
+
+
+// Search: any stock on NSE or BSE, shown at once; it joins the list only when the user adds it
+let asked=0,typing=0;
+async function look(){
+  const q=$('q').value.trim(),me=++asked;clearTimeout(typing);
+  if(q.length<2){$('hits').hidden=true;return}
+  const note=t=>{const p=document.createElement('p');p.textContent=t;$('hits').replaceChildren(p);$('hits').hidden=false};
+  if($('hits').hidden)note('Searching…');
+  try{
+    const list=await searchStocks(q,apiGet);
+    if(me!==asked)return;
+    if(!list.length)return note('No NSE or BSE stock found for “'+q+'”.');
+    $('hits').replaceChildren(...list.map(r=>{
+      const b=document.createElement('button'),n=document.createElement('span'),x=document.createElement('small');
+      b.type='button';n.textContent=r.company;x.textContent=r.exchange+' · '+r.code;b.append(n,x);
+      b.onclick=()=>{$('hits').hidden=true;$('q').value='';$('q').blur();show(stocks.find(s=>s.name.toUpperCase()===r.name.toUpperCase())||{name:r.name,preview:r.company})};
+      return b;
+    }));
+    $('hits').hidden=false;
+  }catch(e){if(me===asked)note(e.message)}
+}
+$('q').oninput=()=>{clearTimeout(typing);typing=setTimeout(look,400)};
+$('find').onsubmit=e=>{e.preventDefault();look()};
+addEventListener('pointerdown',e=>{if(!$('find').contains(e.target))$('hits').hidden=true});
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('hits').hidden=true;closeMenus()}});
+$('addThis').onclick=()=>{
+  was=null;
+  openList([{name:cur.name,date:today()}],'Add to my stocks','Write your prices. The time left is counted from the buying date.');
+  $('rows').querySelector('[data-k=qty]').focus();
+};
+
+// Enter stocks by hand, or import a file; both end in the same list, saved into Stocks.xlsx
+const FIELDS=[['name','Stock name'],['qty','Quantity'],['buy','Buying price'],['target','Target price'],['stop','Stop loss'],['date','Buying date'],['time','Time']];
+const today=()=>{const n=new Date();return isoDate(n.getDate()+'/'+(n.getMonth()+1)+'/'+n.getFullYear())};
+let was=null; // the list being edited, or null when adding
+$('addBtn').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  $('addBtn').disabled=true;$('step').textContent='Reading '+f.name+'…';
+  try{
+    const list=await readAnyFile(f,m=>{$('step').textContent=m});
+    if(!list.length)throw Error('No stocks found in '+f.name+'. It needs a table with stock name and prices.');
+    was=null;
+    $('step').textContent='';
+    openList(list,'Check the list, then save',(/\.(pdf|jpe?g|png|webp|bmp)$/i.test(f.name)?'Match every number with your file, because reading can go wrong. ':'')+'Yellow boxes need a look. Fill the buying date to see the time left.');
+    againstMarket();
+  }catch(x){$('step').textContent=x.message||'This file could not be read.'}
+  $('addBtn').disabled=false;
+};
+// A buying price far from today's price is most likely misread: make it yellow.
+async function againstMarket(){
+  for(const row of [...$('rows').children]){
+    const [n,,b]=row.querySelectorAll('input'),v=toNum(b.value);
+    if(!n.value||!v||!$('dlg').open)continue;
+    try{const d=await getPrices(n.value,apiGet,SET.site);if(v>d.price*3||v<d.price/3){b.dataset.unsure=1;b.classList.add('look')}}catch{}
+  }
+}
+$('enter').onclick=()=>{
+  const fresh=!stocks.length||isSample(stocks);
+  was=fresh?null:stocks;
+  openList([...(fresh?[]:stocks),{date:today()}],'Your stocks','Write a company name or NSE symbol, such as TCS. The time left is counted from the buying date.');
+  $('rows').lastElementChild.querySelector('input').focus();
+};
+function openList(list,title,tip){
+  $('err').textContent='';$('dt').textContent=title;$('tip').textContent=tip;
+  $('rows').replaceChildren(...list.map(line));
+  $('dlg').showModal();
+}
+function line(s){
+  const row=document.createElement('div'),inp={};row.className='r';
+  if(was&&s.row!=null)row.dataset.row=s.row;
+  for(const [k,t] of FIELDS){
+    const l=document.createElement('label'),sp=document.createElement('span'),i=document.createElement('input');
+    sp.textContent=t;i.dataset.k=k;i.setAttribute('aria-label',t);i.autocomplete='off';
+    if(k==='time')i.placeholder='6 months';else if(k==='date')i.type='date';else if(k!=='name')i.inputMode='decimal';
+    i.value=s[k]??'';
+    if(s.unsure?.includes(k))i.dataset.unsure=1;
+    l.append(sp,i);row.append(l);inp[k]=i;
+  }
+  const look=()=>{
+    const [b,t,p]=['buy','target','stop'].map(k=>toNum(inp[k].value)),any=FIELDS.some(([k])=>k!=='date'&&inp[k].value.trim());
+    const bad={name:!inp.name.value.trim(),buy:b==null,target:t==null||(b!=null&&(t<=b||t>b*5)),stop:p==null||(b!=null&&(p>=b||p<b/5))};
+    for(const k in inp)inp[k].classList.toggle('look',any&&(!!bad[k]||!!inp[k].dataset.unsure));
+  };
+  row.oninput=e=>{delete e.target.dataset.unsure};row.onchange=look;if(s.name)look();
+  const x=document.createElement('button');x.type='button';x.textContent='×';x.setAttribute('aria-label','Remove '+(s.name||'this row'));x.onclick=()=>row.remove();
+  row.append(x);return row;
+}
+$('more').onclick=()=>{const r=line({date:today()});$('rows').append(r);r.querySelector('input').focus()};
+$('cancel').onclick=()=>$('dlg').close();
+$('save').onclick=async()=>{
+  const rows=[...$('rows').children].map(r=>{
+    const o={};if(r.dataset.row)o.row=+r.dataset.row;
+    r.querySelectorAll('input').forEach(i=>{const k=i.dataset.k,v=i.value.trim();o[k]=k==='name'||k==='time'||k==='date'?v:toNum(v)});return o;
+  }).filter(o=>FIELDS.some(([k])=>k!=='date'&&o[k]!=null&&o[k]!==''));
+  if(rows.some(o=>!o.name))return $('err').textContent='Please write the stock name in every row.';
+  if(!rows.length&&!was)return $('dlg').close();
+  $('save').disabled=true;$('err').textContent='';
+  try{
+    await saveStocks(rows,was);
+    $('dlg').close();
+    const next=rows.find(o=>o.row==null)?.name||cur?.name;
+    stocks=[];cur=null;try{if(next)localStorage.last=next}catch{}
+    await loadExcel();autoSync();
+  }catch(x){$('err').textContent=x.message||'Could not save.'}
+  $('save').disabled=false;
+};
+
+// Time left: the biggest part as the heading, the rest smaller below it
+function showTime(){
+  if(!cur)return;
+  const t=timeLeft(cur,new Date()),key=JSON.stringify([cur.name,t]);
+  if(showTime.last===key&&$('time').textContent===t.head)return;
+  showTime.last=key;
+  $('timeLabel').textContent=t.left&&!t.over?'Time left':'Time';
+  $('time').textContent=t.head;$('time').className=t.over?'over':'';
+  const parts=t.rest.map((x,i)=>x+(i<t.rest.length-1?',':''));
+  if(t.ask)parts.push('Add buying date to see time left');
+  $('rest').replaceChildren(...parts.flatMap(x=>{const e=document.createElement('span');e.textContent=x;if(t.ask)e.style.whiteSpace='normal';return[e,' ']}));
+}
+// Clock
+tick.show=()=>{
+  showTime();
+  const n=new Date();
+  $('hms').textContent=n.toLocaleTimeString(SET.hours==='24'?'en-GB':'en-IN',{hour:'numeric',minute:'2-digit',...(SET.seconds==='yes'?{second:'2-digit'}:{}),hour12:SET.hours!=='24'});
+  $('date').textContent=n.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+};
+function tick(){tick.show();setTimeout(tick,1000-Date.now()%1000)}
+tick();
+
+setUpChart();
+const ro=new ResizeObserver(draw);ro.observe($('svg'));
+
+// Google sign-in and sync: on opening, after every save, and every 10 seconds while the app is on screen
+async function autoSync(asked){
+  const g=store.get('user');
+  if(!g){synced='';return greet()}
+  if(!synced||asked)synced='Syncing…';
+  greet();
+  if($('dlg').open)return;
+  try{
+    const did=await syncNow();
+    if(did==='received')await loadExcel();
+    synced='Synced at '+clock(Date.now());
+  }catch(e){
+    if(e.refused){signOut();synced='';$('step').textContent='Google asks you to log in again. Press Login, then Login with Google.';if(ME&&!ME.pin)return logOut()}
+    else synced='Not synced now, trying again';
+  }
+  greet();
+}
+$('syncBtn').onclick=()=>store.get('user')?autoSync(true):askGoogle();
+async function googleOut(){signOut();if(ME&&!ME.pin)logOut();else autoSync()}
+const askGoogle=()=>signIn().then(()=>{if(window.Phone)$('step').textContent='Finish the Google login in your browser, then come back to this app.'}).catch(e=>{$('step').textContent=$('gerr').textContent='Google login could not start. Please try again.'});
+$('ggoogle').onclick=askGoogle;
+window.googleBack=async q=>{$('step').textContent='Logging in with Google…';try{await signInAnswer(q)}catch(e){$('step').textContent=$('gerr').textContent=e.message;return false}return true};
+window.phoneBack=()=>{if(closeMenus())return true;if($('setDlg').open){$('setDlg').close();return true}if(!$('hits').hidden){$('hits').hidden=true;return true}if($('dlg').open){$('dlg').close();return true}return false}; // the phone's back button
+
+// Clear the sample stocks and keep everything the user has put in
+$('clear').onclick=async()=>{
+  $('clear').disabled=true;
+  try{await saveStocks(stocks.filter(s=>!isSampleRow(s)),stocks);cur=null;stocks=[];await loadExcel();$('step').textContent='';autoSync()}
+  catch(e){$('step').textContent=e.message}
+  $('clear').disabled=false;
+};
+
+// Dropdown menus
+const closeMenus=()=>{let any=false;document.querySelectorAll('.menu').forEach(m=>{any||=!m.hidden;m.hidden=true;m.previousElementSibling.setAttribute('aria-expanded',false)});return any};
+document.querySelectorAll('.drop').forEach(d=>{const [b,m]=d.children;b.onclick=()=>{const show=m.hidden;closeMenus();m.hidden=!show;b.setAttribute('aria-expanded',show)};m.addEventListener('click',closeMenus)});
+addEventListener('pointerdown',e=>{if(!e.target.closest('.drop'))closeMenus()});
+// Who is logged in, in plain words, always visible
+let synced='';
+function greet(){
+  const g=store.get('user');
+  $('me').textContent=ME?'Welcome, '+ME.name:'You are not logged in';$('me').className=ME?'':'out';
+  $('login').textContent=ME?'Logout':'Login';$('login').classList.toggle('go',!ME);
+  $('who').textContent=!ME?'Login gives you your own list, backup and sync.':g?'Logged in with Google, '+g.email+(synced?' · '+synced:''):'Logged in with PIN. Sync is off.';
+  $('syncBtn').hidden=!ME||!GOOGLE.id;$('syncBtn').textContent=g?'Sync now':'Turn on sync';
+}
+
+// Login
+let users=[],making=false;
+function gate(make){
+  making=make;
+  document.body.classList.add('locked');$('gate').hidden=false;
+  $('gt').textContent=make?'Create login':'Login';
+  $('gp').textContent=make?(users.length?'A new user starts with an empty stock list and does not see the lists of others in the app.':'After this, the app asks for the PIN each time it is opened. Your present stock list stays with this user.'):'';
+  const pins=users.filter(u=>u.pin);if(!make&&!pins.length&&users.length)$('gor').textContent='';else $('gor').textContent='or with name and PIN';
+  $('ggoogle').hidden=$('gor').hidden=!GOOGLE.id;
+  for(const id of['pinRow','gok'])$(id).hidden=!make&&!pins.length;
+  $('gu').hidden=make||!pins.length;$('gn').hidden=$('ga').hidden=!make;
+  $('gok').textContent=make?'Create login':'Login';
+  $('gswitch').hidden=!users.length;$('gswitch').textContent=make?'Back to login':'New user with name and PIN';
+  $('gforgot').hidden=make||!pins.length;$('gcancel').hidden=!!users.length;
+  $('user').replaceChildren(...pins.map(u=>new Option(u.name,u.name)));
+  try{if(localStorage.lastUser)$('user').value=localStorage.lastUser}catch{}
+  if($('user').selectedIndex<0)$('user').selectedIndex=0;
+  $('pin').value=$('pin2').value=$('gerr').textContent='';
+  if(make||pins.length)$(make?'newName':'pin').focus();
+}
+$('gf').onsubmit=async e=>{
+  e.preventDefault();$('gerr').textContent='';$('gok').disabled=true;
+  try{
+    const name=making?$('newName').value.trim().replace(/\s+/g,' '):$('user').value;
+    try{localStorage.lastUser=name}catch{}
+    await(making?addUser(name,$('pin').value,$('pin2').value):logIn(name,$('pin').value));
+  }catch(x){$('gerr').textContent=x.message;$('pin').value=$('pin2').value='';$('pin').focus()}
+  $('gok').disabled=false;
+};
+$('gswitch').onclick=()=>gate(!making);
+$('gcancel').onclick=()=>{document.body.classList.remove('locked');$('gate').hidden=true};
+$('gforgot').onclick=()=>{$('gp').textContent='A PIN cannot be shown again. Press New user, then Add stocks and Import file, and choose your old list: '+(window.Phone?'it is in Downloads/My Stocks on this phone.':'it is the Stocks file next to the app.')};
+$('login').onclick=()=>!ME?gate(true):ME.pin?logOut():googleOut();
+greet();
+$('setBtn').onclick=openSettings;$('setClose').onclick=()=>$('setDlg').close();
+let left=0;
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)left=Date.now();
+  else if(ME&&+SET.lock&&left&&Date.now()-left>SET.lock*60000)logOut();
+});
+const unlocked=()=>!document.body.classList.contains('locked');
+
+// New versions come by themselves: looked for on opening and every 3 hours, and shown at a quiet moment
+let looked=0,waiting=false;
+async function lookForUpdate(){
+  looked=Date.now();
+  try{const r=await fetch('api/update',{cache:'no-store'});if(!r.ok)return 'The update website did not answer. The app tries again by itself.';
+    const u=await r.json();
+    if(u.ready){waiting=true;calm();return 'A new version is ready.'}
+    if(u.app){$('step').replaceChildren('A new My Stocks app is ready to install. ',Object.assign(document.createElement('a'),{href:u.app,textContent:'Get it here',target:'_blank',rel:'noopener'}));return 'A new app is ready to install.'}
+    return 'You have the newest version.';
+  }catch{return 'The update website did not answer. The app tries again by itself.'}
+}
+function calm(){ // not while the user is typing or has a window open
+  if(!waiting||$('dlg').open||$('setDlg').open||/INPUT|SELECT/.test(document.activeElement?.tagName)||$('addBtn').disabled)return;
+  waiting=false;location.reload();
+}
+function started(){
+  fetch('api/ok?v='+VERSION).catch(()=>{});
+  try{const was=+localStorage.version;localStorage.version=VERSION;if(was&&was<VERSION){$('step').textContent='The app has been updated.';setTimeout(()=>{if($('step').textContent==='The app has been updated.')$('step').textContent=''},8000)}}catch{}
+  lookForUpdate();
+}
+setInterval(()=>{calm();if(!document.hidden&&Date.now()-looked>10800000)lookForUpdate()},10000);
+
+const wake=()=>{if(!document.hidden&&unlocked()){loadExcel();if(data)prices();autoSync()}};
+addEventListener('focus',wake);document.addEventListener('visibilitychange',wake);
+if(!window.Phone){
+  setInterval(()=>{fetch('api/ping').catch(()=>{});},20000);
+  addEventListener('pagehide',()=>{if(!leaving)navigator.sendBeacon('api/bye')});
+  fetch('api/ping').catch(()=>{});
+}
+setInterval(()=>{if(!document.hidden&&unlocked())autoSync()},10000);
+setInterval(()=>{if(!document.hidden&&unlocked())live()},5000);
+if(window.Phone){$('save').textContent='Save'}
+source('');
+async function begin(){
+  if(!window.Phone&&location.search.includes('state=')){const q=location.search;history.replaceState(null,'','/');if(await googleBack(q))return}
+  try{
+    users=await getUsers();
+    // Google logins made with an earlier version of the app get their own user too
+    const g=store.get('user');
+    if(g&&!users.some(u=>u.google===g.email)&&(ME||!users.length)){const u=await googleUser(g.email,g.name);store.set('email',g.email);if(!ME)return enterAs(u);users=await getUsers()}
+  }catch(e){return say(e.message||'The app has closed. Please open it again.')}
+  if(users.length&&!users.some(u=>u.name===ME?.name&&u.file===ME.file))return gate(false);
+  await loadExcel();
+  autoSync();
+}
+begin().finally(started);
+</script>
+</body>
+</html>
