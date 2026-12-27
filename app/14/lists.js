@@ -1,0 +1,668 @@
+// The stock list on the left: groups, coloured flags, reminders and notes.
+// Group, Flag, Reminder and Notes are columns of the user's Excel file, so they are backed up and synced with it.
+// The groups (order, colour, flag) and the user's own flags (name, colour) are on its second sheet, "Groups".
+
+const TINTS = { Peach: '#fdeedb', Sky: '#e5f2fd', Mint: '#e4f6ed', Rose: '#fdeaea', Lemon: '#fff7d9', Lilac: '#f1ecfb' };
+const COLOURS = { // ready colours for flags; besides these the user can pick any colour at all, kept as #rrggbb
+  Green: '#35a873', Blue: '#4a90e2', Yellow: '#eeb127', Red: '#e5483d', Purple: '#9b5fd6', Orange: '#f5822a', Magenta: '#d9219b', Peach: '#f6a97e', Pink: '#f07fb6', Teal: '#1fa3a8',
+  'Sky blue': '#55bdf0', Lime: '#94c93d', Mint: '#5fcfa3', Gold: '#cf9b1c', Brown: '#a3714a', Maroon: '#a8323e', Navy: '#3b5296', Grey: '#9a9184', Coral: '#f7826b', Violet: '#7a5cff', Olive: '#8a9a3a', Aqua: '#3fd0d4', Lavender: '#b9a3ee', Silver: '#c3bdb3',
+};
+const isColour = c => !!COLOURS[c] || /^#[0-9a-f]{6}$/i.test(c || '');
+const solid = c => COLOURS[c] || c;
+const light = c => paler(solid(c), .16); // the same colour, very light, behind words
+const FIRST_FLAGS = [{ name: 'Long term', colour: 'Green' }, { name: 'Short term', colour: 'Blue' }]; // until the user makes own ones
+const ACTS = { watch: 'Watch', buy: 'Buy', sell: 'Sell' };
+const same = t => String(t ?? '').trim().toLowerCase();
+const copy = o => JSON.parse(JSON.stringify(o));
+const node = (n, p, ...kids) => { const e = Object.assign(document.createElement(n), p); e.append(...kids); return e; };
+
+let book = { groups: [], flags: FIRST_FLAGS, views: [] }; // the second sheet; views are the filters the user has saved
+let disk = null;                              // list and book as they are in the file
+const rowOf = new Map();                      // stock name -> its line on screen
+const mineKey = k => k + '.' + (ME?.file || '');
+const recall = (k, other) => { try { return JSON.parse(localStorage[mineKey(k)] || 'null') ?? other; } catch { return other; } };
+const keepHere = (k, v) => { try { localStorage[mineKey(k)] = JSON.stringify(v); } catch {} };
+let closed = new Set(recall('closed', []));   // groups that are folded, on this device
+
+// ---- Reading
+// The user's flags; a name that stands only at a stock or group in the Excel file counts as a flag too
+function flagList() {
+  const names = Object.keys(COLOURS), out = [];
+  const put = (name, colour) => { if (same(name) && !out.some(f => same(f.name) === same(name))) out.push({ name, colour: isColour(colour) ? colour : Object.keys(COLOURS).find(c => same(c) === same(colour)) || names.find(c => !out.some(f => f.colour === c)) || names[out.length % names.length] }); };
+  book.flags.forEach(f => put(f.name, f.colour)); book.groups.forEach(g => put(g.flag)); stocks.forEach(s => put(s.flag));
+  return out;
+}
+let flags = []; // flagList() of the moment, renewed by menu()
+const flagBy = name => same(name) ? flags.find(f => same(f.name) === same(name)) || null : null;
+const groupFlag = s => same(s.group) ? book.groups.find(g => same(g.name) === same(s.group))?.flag || '' : '';
+const flagOf = s => flagBy(s.flag) || flagBy(groupFlag(s)); // its own, or that of its group
+const dot = f => node('i', { className: 'fg', title: f.name, style: 'background:' + solid(f.colour) }); // a small flag
+const tint = c => { if (TINTS[c]) return TINTS[c]; if (!isColour(c)) return '#faf6f0'; const h = solid(c), [r, g, b] = h.slice(1).match(/../g).map(x => parseInt(x, 16)); return r * .3 + g * .59 + b * .11 > 222 ? h : paler(h, .22); }; // the light band of a group
+
+// Where the price stands against the target and stop loss that the user wrote. 'Near' is within the percent chosen in Settings.
+const LEVELS = { there: 'Target reached', near: 'Near target', under: 'Below stop loss', risk: 'Near stop loss' };
+function levels(s) {
+  const p = quotes.get(s.name)?.currency === 'INR' ? quotes.get(s.name).price : 0, pc = +SET.near, out = [];
+  if (!pc || !(p > 0)) return out;
+  const by = v => Math.abs(p - v) / v * 100 <= pc;
+  if (s.target > 0) { if (s.buy != null && s.target >= s.buy && p >= s.target) out.push('there'); else if (by(s.target)) out.push('near'); }
+  if (s.stop > 0) { if (p <= s.stop) out.push('under'); else if (by(s.stop)) out.push('risk'); }
+  return out;
+}
+
+// 'Buy on 5 Jan 2027 9:15 am' -> what to do and when; null if there is no date in it
+function readRemind(t) {
+  t = String(t ?? '').trim();
+  const act = (t.match(/\b(watch|buy|sell)\b/i) || ['watch'])[0].toLowerCase();
+  const d = isoDate(t.replace(/^\s*(watch|buy|sell)?\s*(on|at|by)?\s*/i, ''));
+  if (!d) return null;
+  const m = t.match(/(\d{1,2})[:.](\d{2})\s*([ap])\.?m?\.?\s*$/i) || t.match(/\s(\d{1,2}):(\d{2})\s*$/), [y, mo, day] = d.split('-').map(Number);
+  const h = m ? +m[1] % (m[3] ? 12 : 24) + (/p/i.test(m[3] || '') ? 12 : 0) : 9;
+  return { act, at: +new Date(y, mo - 1, day, h, m ? +m[2] : 15) };
+}
+const stampOf = t => { const d = new Date(t); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep') + ' ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase().replace(/\s/g, ' '); };
+const remindText = (act, at) => ACTS[act] + ' on ' + stampOf(at);
+
+// Notes are lines such as '27 Dec 2026 2:05 pm, Manoj: Buy above 600'. Text without that beginning is a note too.
+const STAMP = /^(\d{1,2} [A-Z][a-z]{2} \d{4} \d{1,2}:\d{2} [ap]m)(?:, ([^:]{1,40}))?: (.*)$/;
+function readNotes(t) {
+  const out = [];
+  for (const l of String(t || '').split(/\r?\n/)) {
+    const m = l.match(STAMP);
+    if (m) out.push({ when: m[1], who: m[2] || '', text: m[3] });
+    else if (out.length) out.at(-1).text += '\n' + l;
+    else if (l.trim()) out.push({ when: '', who: '', text: l.trim() });
+  }
+  return out;
+}
+const writeNotes = list => list.map(n => (n.when ? n.when + (n.who ? ', ' + n.who : '') + ': ' : '') + n.text).join('\n');
+// Notes for the same stock from two places: all of them once
+function bothNotes(a, b) {
+  const have = new Set(readNotes(a).map(n => JSON.stringify(n))), more = readNotes(b).filter(n => !have.has(JSON.stringify(n)));
+  const key = n => n.when ? Date.parse(n.when) : 0;
+  return more.length ? writeNotes([...readNotes(a), ...more].sort((x, y) => key(x) - key(y))) : a;
+}
+
+// The groups in their order, each with its stocks; the last one is for stocks without a group
+function groupList() {
+  const names = Object.keys(TINTS), out = book.groups.map((g, i) => ({ name: g.name, colour: TINTS[g.colour] || isColour(g.colour) ? g.colour : names[i % names.length], flag: g.flag || '', list: [] }));
+  const at = new Map(out.map(g => [same(g.name), g])), none = { name: '', colour: '', flag: '', list: [] };
+  for (const s of stocks) {
+    let g = same(s.group) ? at.get(same(s.group)) : none;
+    if (!g) { g = { name: s.group, colour: names[out.length % names.length], flag: '', list: [] }; out.push(g); at.set(same(s.group), g); }
+    g.list.push(s);
+  }
+  return [...out, none];
+}
+
+// ---- Changing: at once on screen, then into the file
+let stamp = 0, writing = null;
+const PARTS = ['group', 'flag', 'remind', 'note'], NUMBERS = ['name', 'qty', 'buy', 'target', 'stop', 'date', 'time', 'added'];
+function edit(fn) { fn(); stamp++; menu(); marks(); tellPhone(); return flush(); }
+const withGroups = fn => edit(() => { book.groups = groupList().slice(0, -1).map(({ name, colour, flag }) => ({ name, colour, flag })); fn(book.groups); });
+async function readFile() {
+  const r = await fetch(excelUrl(), { cache: 'no-store' });
+  if (!r.ok) throw Error('The app has closed. Please open it again.');
+  return readBook(XLSX, await r.arrayBuffer());
+}
+function flush() {
+  return writing ||= (async () => {
+    try {
+      let done;
+      do {
+        done = stamp;
+        if (syncing) await syncing.catch(() => {});
+        const now = await readFile();
+        if (JSON.stringify(now.list) !== JSON.stringify(disk.list)) { // changed by Excel or another device meanwhile: only my changes go onto it
+          for (const s of stocks) {
+            const old = disk.list.find(x => x.row === s.row), to = old && now.list.find(x => x.name === old.name);
+            if (old && to) for (const k of [...PARTS, ...NUMBERS]) if (s[k] !== old[k]) to[k] = s[k];
+          }
+          stocks = copy(now.list); disk.list = (await readFile()).list; relink();
+        }
+        await saveStocks(copy(stocks), disk.list, copy(book));
+        disk = copy(await readFile());
+      } while (done !== stamp);
+      if (JSON.stringify(stocks) !== JSON.stringify(disk.list)) stocks = copy(disk.list);
+      relink();
+    } catch (e) {
+      $('step').textContent = 'This change was not saved. ' + (e.message || '');
+      stocks = []; writing = null; await loadExcel(); return;
+    }
+    writing = null; autoSync();
+  })();
+}
+// The stock on screen is the same one in the renewed list
+function relink() {
+  if (cur && !cur.preview) { const s = stocks.find(x => x.name === cur.name && x.row === cur.row) || stocks.find(x => x.name === cur.name); if (s) cur = s; }
+  menu(); marks(); tellPhone();
+}
+
+// ---- A small window that asks for one name
+function askName(title, value, go, shape, colour) { // with a shape ('fg' for a flag, 'sw' for a group) it asks for the colour too
+  let c = colour;
+  $('askT').textContent = title; $('askI').value = value; $('askE').textContent = '';
+  $('askC').hidden = !shape; if (shape) $('askC').replaceChildren(palette(shape, colour, v => { c = v; }), 'Colour');
+  $('askF').onsubmit = e => {
+    e.preventDefault();
+    const t = $('askI').value.trim().replace(/\s+/g, ' ');
+    if (!t) return $('askE').textContent = 'Please write a name.';
+    const wrong = go(t, c);
+    if (wrong) return $('askE').textContent = wrong;
+    $('ask').close();
+  };
+  $('ask').showModal(); $('askI').select();
+}
+// A button that shows its colour as a flag or a square; it opens ready colours and, below them, any colour at all
+function palette(shape, colour, go) {
+  const icon = node('i', { className: shape }), b = node('button', { type: 'button', className: 'cb' }, icon), any = node('input', { type: 'color' });
+  const paint = v => { icon.style.background = shape === 'sw' ? tint(v) : solid(v); any.value = TINTS[v] || solid(v); b.setAttribute('aria-label', 'Colour ' + v + ', press to change'); b.title = 'Change colour'; }; paint(colour);
+  const ready = shape === 'sw' ? [...Object.keys(TINTS), ...Object.keys(COLOURS).filter(k => !TINTS[k])] : Object.keys(COLOURS);
+  const m = node('div', { className: 'menu pal', hidden: true }, ...ready.map(k => {
+    const x = node('button', { type: 'button', title: k }, node('i', { className: shape, style: 'background:' + (shape === 'sw' ? tint(k) : solid(k)) })); x.setAttribute('aria-label', k);
+    x.onclick = () => { paint(k); go(k); closeMenus(); }; return x;
+  }), node('label', {}, any, 'Any other colour'));
+  any.oninput = () => { paint(any.value); go(any.value); };
+  b.setAttribute('aria-haspopup', true); b.setAttribute('aria-expanded', false); b.onclick = () => openMenu(b, m);
+  return node('span', { className: 'drop' }, b, m);
+}
+function openMenu(b, m) { const open = m.hidden; closeMenus(); m.hidden = !open; b.setAttribute('aria-expanded', open); if (open) m.scrollIntoView({ block: 'nearest' }); }
+const taken = (t, but) => groupList().some(g => g.name && same(g.name) === same(t) && same(g.name) !== same(but)) ? 'There is already a group with this name.' : '';
+function newGroup(stock) {
+  const names = Object.keys(TINTS);
+  askName('New group', '', (t, c) => {
+    const no = taken(t); if (no) return no;
+    withGroups(g => { g.push({ name: t, colour: c, flag: '' }); if (stock) find(stock).group = t; });
+  }, 'sw', names[(groupList().length - 1) % names.length]);
+}
+function renameGroup(name) {
+  askName('Rename group', name, t => {
+    const no = taken(t, name); if (no) return no;
+    if (closed.delete(same(name))) { closed.add(same(t)); keepHere('closed', [...closed]); }
+    withGroups(g => { g.find(x => same(x.name) === same(name)).name = t; for (const s of stocks) if (same(s.group) === same(name)) s.group = t; for (const v of [{ f: F }, ...book.views]) if (v.f.group) v.f.group = v.f.group.map(x => x === same(name) ? same(t) : x); });
+  });
+}
+const moveTo = (s, name) => { if (same(s.group) !== same(name)) withGroups(() => { s.group = name; }); };
+
+// ---- The user's own flags
+function newFlag(then) {
+  const list = flagList(), names = Object.keys(COLOURS);
+  askName('New flag', '', (t, c) => {
+    if (flags.some(f => same(f.name) === same(t))) return 'There is already a flag with this name.';
+    book.flags = [...flagList(), { name: t, colour: c }];
+    then(t);
+  }, 'fg', names.find(c => !list.some(f => f.colour === c)) || names[list.length % names.length]);
+}
+function flagLine(f) {
+  const n = node('input', { type: 'text', maxLength: 40, value: f.name, placeholder: 'Name of the flag' }), x = node('button', { type: 'button', className: 'x', textContent: '×' });
+  n.setAttribute('aria-label', 'Name of the flag'); x.setAttribute('aria-label', 'Remove flag ' + f.name);
+  const r = node('div', { className: 'fl' }, palette('fg', f.colour, v => { r.colour = v; touched('flagDlg'); }), n, x);
+  r.colour = f.colour; r.was = f.name; x.onclick = () => { r.remove(); touched('flagDlg'); };
+  return r;
+}
+// All groups in one window: colour, name, flag and order
+function groupLine(g) {
+  const n = node('input', { type: 'text', maxLength: 40, value: g.name, placeholder: 'Name of the group' }), icon = node('i', { className: 'fg' });
+  const f = node('select', {}, new Option('No flag', ''), ...flagList().map(x => new Option(x.name, x.name))); f.value = flagBy(g.flag)?.name || '';
+  const paint = () => { const c = flagBy(f.value); icon.style.background = c ? solid(c.colour) : '#e9e0d3'; }; paint(); f.onchange = paint;
+  const b = (t, label, go) => { const x = node('button', { type: 'button', className: 'x', textContent: t }); x.setAttribute('aria-label', label); x.onclick = () => { go(); touched('grpDlg'); }; return x; };
+  const r = node('div', { className: 'fl gl' }, palette('sw', g.colour, v => { r.colour = v; touched('grpDlg'); }), n, node('span', { className: 'gf' }, icon, f), node('span', { className: 'mv' },
+    b('↑', 'Move up', () => { const p = r.previousElementSibling; if (p) p.before(r); else r.parentNode.append(r); }), b('↓', 'Move down', () => { const p = r.nextElementSibling; if (p) p.after(r); else r.parentNode.prepend(r); }), b('×', 'Remove group ' + g.name, () => r.remove())));
+  n.setAttribute('aria-label', 'Name of the group'); f.setAttribute('aria-label', 'Flag of the group');
+  r.colour = g.colour; r.was = g.name;
+  return r;
+}
+function editGroups() {
+  $('gErr').textContent = ''; const all = groupList().slice(0, -1);
+  $('gRows').replaceChildren(...(all.length ? all : [{ name: '', colour: 'Peach', flag: '' }]).map(groupLine));
+  clean('grpDlg'); $('grpDlg').showModal();
+}
+function saveGroups(e) {
+  e.preventDefault();
+  const rows = [...$('gRows').children].map(r => ({ was: r.was, name: r.querySelector('input[type=text]').value.trim().replace(/\s+/g, ' '), colour: r.colour, flag: r.querySelector('select').value })).filter(r => r.name || r.was);
+  if (rows.some(r => !r.name)) return $('gErr').textContent = 'Please write a name for every group, or remove it with ×.';
+  if (new Set(rows.map(r => same(r.name))).size < rows.length) return $('gErr').textContent = 'Two groups have the same name.';
+  $('grpDlg').close();
+  withGroups(groups => {
+    const to = new Map(rows.filter(r => r.was).map(r => [same(r.was), r.name])), on = k => to.has(k) ? same(to.get(k)) : k;
+    for (const s of stocks) if (same(s.group)) s.group = to.get(same(s.group)) || ''; // a removed group leaves its stocks in the list
+    groups.splice(0, groups.length, ...rows.map(({ name, colour, flag }) => ({ name, colour, flag })));
+    for (const v of [{ f: F }, ...book.views]) if (v.f.group) v.f.group = v.f.group.map(on).filter(x => !x || rows.some(r => same(r.name) === x));
+    closed = new Set([...closed].map(on)); keepHere('closed', [...closed]);
+  });
+}
+// The colour of the app: the ready ones, or any colour as a light shade
+function pickLook() {
+  const draw = () => {
+    $('looks').replaceChildren(...Object.entries(LOOKS).filter(([k]) => k !== 'own').map(([k, l]) => {
+      const b = node('button', { type: 'button', className: 'look' }, node('i', { style: 'background:' + l.head + ';border-color:' + l.edge }), node('i', { style: 'background:' + l.gold }), l.name); b.setAttribute('aria-pressed', SET.theme === k);
+      b.onclick = () => { change('theme', k); draw(); }; return b;
+    }));
+    $('ownLook').replaceChildren(palette('sq', SET.own, v => { SET.own = solid(v); change('theme', 'own'); draw(); }), node('span', { textContent: SET.theme === 'own' ? 'My own colour, in use' : 'My own colour: press the square and choose any' }));
+  };
+  draw(); if (!$('colDlg').open) $('colDlg').showModal();
+}
+function editFlags() {
+  $('fErr').textContent = ''; $('fRows').replaceChildren(...flagList().map(flagLine)); clean('flagDlg');
+  $('flagDlg').showModal();
+}
+function saveFlags(e) {
+  e.preventDefault();
+  const rows = [...$('fRows').children].map(r => ({ was: r.was, name: r.querySelector('input[type=text]').value.trim().replace(/\s+/g, ' '), colour: r.colour })).filter(r => r.name || r.was);
+  if (rows.some(r => !r.name)) return $('fErr').textContent = 'Please write a name for every flag, or remove it with ×.';
+  if (new Set(rows.map(r => same(r.name))).size < rows.length) return $('fErr').textContent = 'Two flags have the same name.';
+  $('flagDlg').close();
+  withGroups(groups => {
+    const to = new Map(rows.filter(r => r.was).map(r => [same(r.was), r.name]));
+    for (const v of [{ f: F }, ...book.views]) if (v.f.flag) v.f.flag = v.f.flag.map(x => x && to.has(x) ? same(to.get(x)) : x).filter(x => !x || rows.some(r => same(r.name) === x)); // saved filters follow the new names
+    for (const o of [...stocks, ...groups]) if (same(o.flag)) o.flag = to.get(same(o.flag)) || ''; // a removed flag leaves its stocks in the list
+    book.flags = rows.map(({ name, colour }) => ({ name, colour }));
+  });
+}
+
+// ---- Filters, as in a shop: any of the choices within one row, and all of the rows together
+const NOW = () => new Date();
+const daysOld = s => { const d = s.added || s.date; return d ? (Date.now() - new Date(d + 'T00:00')) / 864e5 : Infinity; };
+const daysLeft = s => { const t = timeLeft(s, NOW()); return t.over ? -1 : t.end ? (t.end - Date.now()) / 864e5 : null; };
+const quote = s => quotes.get(s.name) || {};
+const changeOf = s => { const q = quote(s); return q.prev ? (q.price - q.prev) / q.prev * 100 : null; };
+const gainOf = s => { const q = quote(s); return s.buy > 0 && q.price && q.currency === 'INR' ? (q.price - s.buy) / s.buy * 100 : null; };
+const between = (a, b) => s => { const p = quote(s).price; return p != null && p >= a && p < b; };
+const has = l => s => { const x = levels(s); return x.includes(l) || (l === 'near' && x.includes('there')) || (l === 'risk' && x.includes('under')); }; // near includes what is already reached
+const FILTERS = [ // key, heading, choices: id, words, test
+  ['flag', 'Flag', () => [...flags.map(f => [same(f.name), f.name, s => flagOf(s) === f, f]), ['', 'No flag', s => !flagOf(s)]]],
+  ['group', 'Group', () => groupList().map(g => [same(g.name), g.name || 'No group', s => same(s.group) === same(g.name)])],
+  ['level', 'Target and stop loss', () => [['near', LEVELS.near, has('near')], ['there', LEVELS.there, has('there')], ['risk', LEVELS.risk, has('risk')], ['under', LEVELS.under, has('under')], ['none', 'No target written', s => s.target == null]]],
+  ['price', 'Today price', () => [['a', 'Under ₹100', between(0, 100)], ['b', '₹100 to ₹500', between(100, 500)], ['c', '₹500 to ₹1,000', between(500, 1000)], ['d', '₹1,000 to ₹5,000', between(1000, 5000)], ['e', '₹5,000 and more', between(5000, Infinity)]]],
+  ['day', 'Today', () => [['up', 'Up today', s => changeOf(s) > 0], ['down', 'Down today', s => changeOf(s) < 0], ['up2', 'Up more than 2%', s => changeOf(s) > 2], ['down2', 'Down more than 2%', s => changeOf(s) < -2]]],
+  ['gain', 'My profit or loss', () => [['profit', 'In profit', s => gainOf(s) > 0], ['loss', 'In loss', s => gainOf(s) < 0], ['p10', 'Profit above 10%', s => gainOf(s) > 10], ['l10', 'Loss above 10%', s => gainOf(s) < -10]]],
+  ['year', 'Past 1 year', () => [['high', 'Near 1-year high', s => quote(s).hi > 0 && quote(s).price >= quote(s).hi * .95], ['low', 'Near 1-year low', s => quote(s).lo > 0 && quote(s).price <= quote(s).lo * 1.05]]],
+  ['time', 'Time limit', () => [['w', 'Ends in 7 days', s => { const d = daysLeft(s); return d != null && d >= 0 && d <= 7; }], ['m', 'Ends in 30 days', s => { const d = daysLeft(s); return d != null && d >= 0 && d <= 30; }], ['over', 'Time over', s => daysLeft(s) === -1], ['none', 'No time limit', s => daysLeft(s) == null]]],
+  ['age', 'Recent or older', () => [['w', 'Added in the last 7 days', s => daysOld(s) <= 7], ['m', 'Last 30 days', s => daysOld(s) <= 30], ['h', 'Last 6 months', s => daysOld(s) <= 183], ['old', 'Older than 6 months', s => daysOld(s) > 183]]],
+  ['more', 'More', () => [['remind', 'With a reminder', s => !!readRemind(s.remind)], ['note', 'With notes', s => !!s.note], ['own', 'I hold it (has quantity)', s => s.qty > 0], ['watch', 'Only watching', s => !(s.qty > 0)]]],
+];
+// The user's own conditions, such as 'Today price is less than 500' or 'Note contains results'; all of them must fit
+const ABOUT = {
+  price: ['Today price (₹)', s => quote(s).price], day: ['Change today (%)', changeOf], gain: ['My profit (%)', gainOf], buy: ['Buying price (₹)', s => s.buy], target: ['Target price (₹)', s => s.target], stop: ['Stop loss (₹)', s => s.stop],
+  totarget: ['Distance to target (%)', s => { const g = gap('target')(s); return g == null ? null : g * 100; }], tostop: ['Distance to stop loss (%)', s => { const g = gap('stop')(s); return g == null ? null : g * 100; }],
+  qty: ['Quantity', s => s.qty], left: ['Days left', s => { const d = daysLeft(s); return d === -1 ? 0 : d; }], age: ['Days since added', s => { const d = daysOld(s); return d === Infinity ? null : d; }],
+  name: ['Stock name', s => s.name, true], note: ['Notes', s => s.note, true], group: ['Group', s => s.group, true],
+};
+const HOW = { less: 'is less than', more: 'is more than', has: 'contains', hasnot: 'does not contain' };
+const ruleFits = r => s => {
+  const a = ABOUT[r.k]; if (!a) return true;
+  const v = a[1](s);
+  if (a[2]) return same(v).includes(same(r.v)) === (r.how !== 'hasnot');
+  return v != null && (r.how === 'less' ? v < r.v : v > r.v);
+};
+const ruleText = r => (ABOUT[r.k]?.[0] || r.k).replace(/ \((.)\)$/, '') + ' ' + HOW[r.how] + ' ' + (/\(₹\)/.test(ABOUT[r.k]?.[0]) ? '₹' : '') + r.v + (/%/.test(ABOUT[r.k]?.[0]) ? '%' : '');
+let F = {}, using = '';                       // what is chosen now: { flag: ['long term'], price: ['a'], from: 100 }, and the saved filter in use
+const filled = () => Object.values(F).some(v => Array.isArray(v) ? v.length : v != null && v !== '');
+function tester(f) { // one test for a whole filter
+  const rows = FILTERS.map(([k, , all]) => { const on = f[k]; return on?.length ? all().filter(c => on.includes(c[0])).map(c => c[2]) : null; }).filter(Boolean);
+  const from = f.from > 0 ? f.from : 0, to = f.to > 0 ? f.to : Infinity, range = from || to < Infinity;
+  const rules = (f.rules || []).map(ruleFits);
+  return s => rows.every(r => r.some(t => t(s))) && rules.every(t => t(s)) && (!range || (quote(s).price >= from && quote(s).price <= to));
+}
+function toggle(k, id) { const a = F[k] || []; F = { ...F, [k]: a.includes(id) ? a.filter(x => x !== id) : [...a, id] }; using = ''; menu(); }
+const inWords = f => [...FILTERS.flatMap(([k, head, all]) => (f[k] || []).map(id => { const c = all().find(x => x[0] === id); return c && [k, id, c[1]]; }).filter(Boolean)), ...(f.from > 0 || f.to > 0 ? [['range', '', f.from > 0 && f.to > 0 ? '₹' + f.from + ' to ₹' + f.to : f.from > 0 ? '₹' + f.from + ' and above' : 'Up to ₹' + f.to]] : []), ...(f.rules || []).map((r, i) => ['rules', i, ruleText(r)])];
+
+const last = (v, w) => (v == null) - (w == null); // stocks without the value go to the end
+const by = (f, down) => (a, b) => { const x = f(a), y = f(b); return last(x, y) || (x == null ? 0 : (x < y ? -1 : x > y ? 1 : 0) * (down ? -1 : 1)); };
+const gap = k => s => { const p = quote(s).price; return p && s[k] > 0 ? Math.abs(p - s[k]) / s[k] : null; };
+const newest = (a, b) => (b.added || b.date || '').localeCompare(a.added || a.date || '') || b.row - a.row;
+const SORTS = {
+  own: ['Sort: my order'], newest: ['Newest first', newest], oldest: ['Oldest first', (a, b) => newest(b, a)],
+  low: ['Price: low to high', by(s => quote(s).price)], high: ['Price: high to low', by(s => quote(s).price, true)],
+  up: ['Most up today', by(changeOf, true)], down: ['Most down today', by(changeOf)],
+  profit: ['Highest profit', by(gainOf, true)], loss: ['Highest loss', by(gainOf)],
+  target: ['Closest to target', by(gap('target'))], stop: ['Closest to stop loss', by(gap('stop'))],
+  time: ['Time ending first', by(s => { const t = timeLeft(s, NOW()); return t.over ? 0 : t.end ?? null; })], name: ['Name A to Z', (a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })],
+};
+const VIEWS = { group: 'My groups', flag: 'By flag', one: 'One list' };
+let sort = SORTS[recall('sort')] ? recall('sort') : 'own', layout = VIEWS[recall('show')] ? recall('show') : 'group';
+
+function openFilters() {
+  const draw = () => {
+    const test = tester(F), n = stocks.filter(test).length, at = $('filBody').scrollTop;
+    $('filRows').replaceChildren(...FILTERS.map(([k, head, all]) => {
+      const others = tester({ ...F, [k]: [] });
+      const box = node('div', { className: 'pills' }, ...all().map(([id, text, t, f]) => {
+        const c = stocks.filter(s => others(s) && t(s)).length, on = !!F[k]?.includes(id);
+        const b = node('button', { type: 'button', className: 'chip' }, ...(f ? [dot(f)] : []), text + ' ', node('small', { textContent: c }));
+        b.setAttribute('aria-pressed', on); if (!c && !on) b.classList.add('no');
+        b.onclick = () => { toggle(k, id); draw(); };
+        return b;
+      }));
+      if (k === 'price') {
+        const make = (key, label) => { const i = node('input', { inputMode: 'decimal', placeholder: label, value: F[key] ?? '' }); i.setAttribute('aria-label', label); i.onchange = () => { F = { ...F, [key]: toNum(i.value) ?? '' }; using = ''; menu(); draw(); }; return i; };
+        box.append(node('span', { className: 'range' }, make('from', 'From ₹'), make('to', 'To ₹')));
+      }
+      return node('section', {}, node('h3', { textContent: head }), box);
+    }));
+    // own conditions
+    const a = node('select', {}, ...Object.entries(ABOUT).map(([k, x]) => new Option(x[0], k))), h = node('select', {}), v = node('input', { placeholder: 'Value' }), add = node('button', { type: 'button', className: 'btn', textContent: 'Add' });
+    a.setAttribute('aria-label', 'What'); h.setAttribute('aria-label', 'Condition'); v.setAttribute('aria-label', 'Value');
+    const fit = () => { const words = ABOUT[a.value][2]; h.replaceChildren(...(words ? ['has', 'hasnot'] : ['less', 'more']).map(x => new Option(HOW[x], x))); v.inputMode = words ? 'text' : 'decimal'; }; fit(); a.onchange = fit;
+    const put = () => {
+      const words = ABOUT[a.value][2], x = words ? v.value.trim() : /^\s*-/.test(v.value) ? -toNum(v.value) : toNum(v.value);
+      if (x === '' || x == null || Number.isNaN(x)) return v.focus();
+      F = { ...F, rules: [...(F.rules || []), { k: a.value, how: h.value, v: x }] }; using = ''; menu(); draw();
+    };
+    add.onclick = put; v.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); put(); } };
+    $('filOwn').replaceChildren(node('h3', { textContent: 'Make your own condition' }), node('div', { className: 'pills' }, ...(F.rules || []).map((r, i) => {
+      const b = node('button', { type: 'button', className: 'chip', textContent: ruleText(r) + ' ×' }); b.setAttribute('aria-pressed', true);
+      b.onclick = () => { F = { ...F, rules: F.rules.filter((_, j) => j !== i) }; using = ''; menu(); draw(); }; return b;
+    })), node('div', { className: 'rule' }, a, h, v, add));
+    $('filBody').scrollTop = at;
+    $('filShow').textContent = 'Show ' + n + (n === 1 ? ' stock' : ' stocks');
+    $('filClear').disabled = $('filSave').disabled = !filled();
+    $('filSave').textContent = using ? 'Save as another filter' : 'Save this filter';
+    const saved = $('filMine'); saved.hidden = !book.views.length;
+    saved.replaceChildren(node('h3', { textContent: 'My saved filters' }), node('div', { className: 'pills' }, ...book.views.map(v => {
+      const go = node('button', { type: 'button', textContent: v.name }), pen = node('button', { type: 'button', textContent: 'Rename' }), x = node('button', { type: 'button', textContent: '×' });
+      go.onclick = () => { useView(v); draw(); }; x.setAttribute('aria-label', 'Remove filter ' + v.name);
+      pen.onclick = () => askName('Rename filter', v.name, t => { if (book.views.some(o => o !== v && same(o.name) === same(t))) return 'There is already a filter with this name.'; if (using === v.name) using = t; edit(() => { v.name = t; }); draw(); });
+      const over = filled() && using !== v.name ? [node('button', { type: 'button', textContent: 'Replace', title: 'Put the choices below into this filter' })] : [];
+      if (over[0]) over[0].onclick = () => { edit(() => { Object.assign(v, { f: copy(F), sort, show: layout }); }); using = v.name; draw(); };
+      x.onclick = () => { if (using === v.name) using = ''; edit(() => { book.views = book.views.filter(o => o.name !== v.name); }); draw(); };
+      const p = node('span', { className: 'saved' }, go, ...over, pen, x); if (using === v.name) p.classList.add('on'); return p;
+    })));
+  };
+  $('filClear').onclick = () => { F = {}; using = ''; menu(); draw(); };
+  $('filSave').onclick = () => askName('Name of this filter', '', t => {
+    if (book.views.some(v => same(v.name) === same(t))) return 'There is already a filter with this name.';
+    using = t; edit(() => { book.views = [...book.views, { name: t, f: copy(F), sort, show: layout }]; }); draw();
+  });
+  draw(); $('filDlg').showModal(); $('filBody').scrollTop = 0;
+}
+function useView(v) { F = copy(v.f); using = v.name; if (SORTS[v.sort]) sort = v.sort; if (VIEWS[v.show]) layout = v.show; menu(); }
+
+// ---- On screen
+function menu() {
+  rowOf.clear(); flags = flagList(); counters = [];
+  const nav = $('list'), top = nav.scrollTop, on = filled(), test = tester(F), list = stocks.filter(test), order = SORTS[sort][1];
+  const chip = (text, t, go, pressed, f) => {
+    const n = node('small', { textContent: stocks.filter(t).length }), b = node('button', { type: 'button', className: 'chip' }, ...(f ? [dot(f)] : []), text + ' ', n);
+    b.setAttribute('aria-pressed', pressed); if (f) b.style.setProperty('--c', light(f.colour));
+    b.onclick = go; counters.push([n, t]); return b;
+  };
+  const isOn = (k, id) => !!F[k]?.includes(id), addFlag = node('button', { type: 'button', className: 'chip add', textContent: '+ Flag' });
+  addFlag.onclick = editFlags; addFlag.setAttribute('aria-label', 'Add or edit flags');
+  const chips = node('div', { id: 'chips' }, chip('All', () => true, () => { F = {}; using = ''; menu(); }, !on),
+    ...flags.map(f => chip(f.name, s => flagOf(s) === f, () => toggle('flag', same(f.name)), isOn('flag', same(f.name)), f)),
+    ...(+SET.near ? ['near', 'risk'].map(l => chip(LEVELS[l], has(l), () => toggle('level', l), isOn('level', l))) : []),
+    ...book.views.map(v => chip(v.name, tester(v.f), () => { if (using === v.name) { F = {}; using = ''; menu(); } else useView(v); }, using === v.name)), addFlag);
+  const addView = node('button', { type: 'button', className: 'chip add', textContent: '+ Filter' }); addView.onclick = openFilters; addView.setAttribute('aria-label', 'Make your own filter'); chips.append(addView);
+  chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Quick filters');
+  const words = inWords(F), open = node('button', { type: 'button', className: 'btn', textContent: words.length ? 'Filter (' + words.length + ')' : 'Filter' }); open.onclick = openFilters;
+  const pick = (label, all, value, go) => { const s = node('select', {}, ...Object.entries(all).map(([k, v]) => new Option(Array.isArray(v) ? v[0] : v, k))); s.value = value; s.setAttribute('aria-label', label); s.onchange = () => go(s.value); return s; };
+  const bar = node('div', { id: 'fbar' }, open, pick('Sort by', SORTS, sort, v => { sort = v; keepHere('sort', v); menu(); }), pick('Show as', VIEWS, layout, v => { layout = v; keepHere('show', v); menu(); }));
+  // What is chosen, each with its ×
+  const all_ = node('button', { type: 'button', className: 'bk', textContent: '‹ Back to all' }); all_.onclick = () => { F = {}; using = ''; menu(); };
+  const chosen = node('div', { id: 'chosen', hidden: !words.length }, all_, ...words.map(([k, id, text]) => { const b = node('button', { type: 'button', textContent: text + ' ×' }); b.setAttribute('aria-label', 'Remove filter ' + text); b.onclick = () => { if (k === 'range' || k === 'rules') { F = k === 'range' ? { ...F, from: '', to: '' } : { ...F, rules: F.rules.filter((_, i) => i !== id) }; using = ''; menu(); } else toggle(k, id); }; return b; }));
+
+  const groups = groupList(), mine = layout === 'group', plain = layout === 'one' || (mine && groups.length === 1);
+  const parts = plain ? [{ list }] : mine ? groups.map((g, i) => ({ ...g, i, list: g.list.filter(test) })) : [...flags.map(f => ({ name: f.name, tint: light(f.colour), f, list: list.filter(s => flagOf(s) === f) })), { name: '', list: list.filter(s => !flagOf(s)) }];
+  const key = p => (mine ? '' : 'flag:') + (p.name ? same(p.name) : '\t'), named = parts.filter(p => p.list.length || (p.name && !on)), shutNow = on ? folded : closed, all = named.length > 0 && named.every(p => shutNow.has(key(p)));
+  if (!on) folded.clear();
+  const keep = () => { if (!on) keepHere('closed', [...closed]); menu(); };
+  const fold = node('button', { type: 'button', textContent: all ? 'Open all' : 'Close all', hidden: plain || !named.length });
+  fold.onclick = () => { named.forEach(p => all ? shutNow.delete(key(p)) : shutNow.add(key(p))); keep(); };
+  const add = node('button', { type: 'button', textContent: '+ New group' }); add.onclick = () => newGroup();
+  const drawn = parts.map(p => {
+    const l = order ? [...p.list].sort(order) : p.list, shut = !plain && shutNow.has(key(p));
+    if (!l.length && (on || !p.name)) return '';
+    const rows = shut ? '' : node('div', { className: 'rows' }, ...l.map(line1));
+    if (plain) return rows;
+    if (!l.length && !shut) rows.append(node('p', { textContent: mine ? 'Empty. Drag a stock here, or choose this group on a stock.' : 'No stock has this flag. Drag a stock here, or choose the flag on a stock.' }));
+    const f = mine ? flagBy(p.flag) : p.f, head = node('button', { type: 'button', className: 'gname' }, ...(f ? [dot(f)] : []), node('span', { textContent: p.name || (mine ? 'No group' : 'No flag') }), node('small', { textContent: '(' + l.length + ')' }));
+    const box = node('section', { className: 'grp' });
+    box.style.setProperty('--c', p.tint || tint(p.colour));
+    head.setAttribute('aria-expanded', !shut); head.prepend(node('span', { className: 'ar', textContent: shut ? '▸' : '▾' }));
+    head.onclick = () => { shutNow.has(key(p)) ? shutNow.delete(key(p)) : shutNow.add(key(p)); keep(); };
+    box.append(node('header', {}, head, ...(mine && p.name ? [groupMenu(p, p.i, groups.length - 1)] : [])), rows);
+    box.ondragover = e => { if (dragged) { e.preventDefault(); box.classList.add('over'); } };
+    box.ondragleave = e => { if (!box.contains(e.relatedTarget)) box.classList.remove('over'); };
+    box.ondrop = e => { e.preventDefault(); const s = dragged; dragged = null; if (!s) return; if (mine) moveTo(s, p.name); else edit(() => { s.flag = p.name; }); };
+    return box;
+  });
+  nav.replaceChildren(chips, bar, chosen, node('div', { id: 'lhead' }, node('span', { textContent: on ? list.length + ' of ' + stocks.length + ' stocks' : stocks.length + (stocks.length === 1 ? ' stock' : ' stocks') }), fold, add), ...drawn);
+  if (!stocks.length) nav.append(node('p', { className: 'none', textContent: 'No stocks yet. Search for a stock above, or press Add stocks.' }));
+  else if (!list.length) nav.append(node('p', { className: 'none', textContent: 'No stock fits these filters now. Take one off above, or press All.' }));
+  nav.scrollTop = top;
+  stocks.forEach(showQuote);
+}
+// Prices move, so the counts, and with a price filter or sorting the list itself, are renewed at most every 5 seconds
+const folded = new Set(); // folded while a filter is on; forgotten with it
+let counters = [], renewed = 0, soon = 0;
+function recount() {
+  clearTimeout(soon);
+  const wait = renewed + 5000 - Date.now(), open = $('list').querySelector('.menu:not([hidden])') || (document.activeElement?.tagName === 'SELECT' && $('list').contains(document.activeElement));
+  if (wait > 0 || dragged || open) { soon = setTimeout(recount, Math.max(wait, 1000)); return; }
+  renewed = Date.now();
+  if (/^(low|high|up|down|profit|loss|target|stop)$/.test(sort) || ['level', 'price', 'day', 'gain', 'year'].some(k => F[k]?.length) || F.from || F.to) return menu();
+  for (const [n, t] of counters) { const c = String(stocks.filter(t).length); if (n.textContent !== c) n.textContent = c; }
+}
+let dragged = null;
+function line1(s) {
+  const c = flagOf(s), r = readRemind(s.remind), n = readNotes(s.note).at(-1);
+  const price = node('b', {}), change = node('span', {}), near = node('em', { className: 'near', hidden: true });
+  const b = node('button', { type: 'button', className: 'row', draggable: true },
+    node('span', { className: 'nm' }, ...(c ? [dot(c)] : []), s.name), price,
+    node('span', { className: 'nt' }, near, ...(r ? [node('em', { textContent: ACTS[r.act] + ' ' + new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) })] : []), n ? n.text.replace(/\n/g, ' ') : ''), change);
+  b.setAttribute('aria-current', s === cur);
+  b.onclick = () => openStock(s);
+  b.ondragstart = e => { dragged = s; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.name); };
+  b.ondragend = () => { dragged = null; document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); };
+  rowOf.set(s.name, { price, change, b, near });
+  return b;
+}
+// Today price and its change since the last closing price, on the stock's line
+function showQuote(s) {
+  const r = rowOf.get(s.name), q = quotes.get(s.name), t = levels(s)[0];
+  if (!r) return;
+  r.near.hidden = !t; r.near.textContent = LEVELS[t] || ''; r.near.className = /under|risk/.test(t) ? 'risk' : 'near';
+  r.price.textContent = q ? money(q.price, q.currency) : quotes.has(s.name) ? '–' : '';
+  const d = q?.prev ? (q.price - q.prev) / q.prev * 100 : null;
+  r.change.textContent = d == null ? '' : (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2) + '%';
+  r.change.className = d == null ? '' : d < 0 ? 'dn' : 'up';
+}
+function groupMenu(g, i, count) {
+  const item = (text, go, off) => { const b = node('button', { type: 'button', textContent: text, disabled: !!off }); b.onclick = () => { closeMenus(); go(); }; return b; };
+  const swap = d => withGroups(l => { const [x] = l.splice(i, 1); l.splice(i + d, 0, x); });
+  const tints = node('div', { className: 'tints' }, ...Object.keys(TINTS).map(c => {
+    const b = node('button', { type: 'button', title: c, style: 'background:' + tint(c) }); b.setAttribute('aria-label', c); b.setAttribute('aria-pressed', c === g.colour);
+    b.onclick = () => { closeMenus(); withGroups(l => { l[i].colour = c; }); }; return b;
+  }));
+  const m = node('div', { className: 'menu', hidden: true }, item('Rename', () => renameGroup(g.name)), item('Name, any colour and flag', editGroups), tints, item('Show only this group', () => { F = { group: [same(g.name)] }; using = ''; menu(); }), item('Move up', () => swap(-1), !i), item('Move down', () => swap(1), i === count - 1), item('Sort all groups A to Z', () => withGroups(l => { l.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true })); })),
+    item('Remove group, keep its stocks', () => withGroups(l => { l.splice(i, 1); for (const s of stocks) if (same(s.group) === same(g.name)) s.group = ''; })));
+  const b = node('button', { type: 'button', textContent: '⋯', className: 'dots' });
+  b.setAttribute('aria-label', 'Change group ' + g.name); b.setAttribute('aria-haspopup', true); b.setAttribute('aria-expanded', false);
+  b.onclick = () => openMenu(b, m);
+  return node('div', { className: 'drop' }, b, m);
+}
+
+// ---- Group, flag, reminder and notes of the stock on screen
+let marksOf = null;
+function marks() {
+  const s = cur, on = !!s && !s.preview;
+  $('mark').hidden = $('own').hidden = !on;
+  if (!on) return;
+  const g = $('sGroup'), names = groupList().filter(x => x.name).map(x => x.name);
+  g.replaceChildren(new Option('No group', ''), ...names.map(n => new Option(n, n)), new Option('+ New group…', '\n'));
+  g.value = names.find(n => same(n) === same(s.group)) || '';
+  const c = flagOf(s), of = flagBy(groupFlag(s));
+  const pick = v => { closeMenus(); edit(() => { find(s).flag = v; }); };
+  const item = (f, text, go, on) => { const b = node('button', { type: 'button' }, ...(f ? [dot(f), ' '] : []), text); b.setAttribute('aria-pressed', !!on); b.onclick = go; return b; };
+  $('fBtn').replaceChildren(node('i', { className: 'fg' + (c ? '' : ' no'), style: c ? 'background:' + solid(c.colour) : '' }), node('span', { textContent: c ? c.name : 'No flag' }), ' ▾'); $('fBtn').style.background = c ? light(c.colour) : '';
+  $('fMenu').replaceChildren(...flags.map(f => item(f, f.name, () => pick(f.name), flagBy(s.flag) === f)), item(null, of ? 'As the group: ' + of.name : 'No flag', () => pick(''), !s.flag),
+    item(null, '+ New flag', () => { closeMenus(); newFlag(t => edit(() => { find(s).flag = t; })); }), item(null, 'Change names and colours', () => { closeMenus(); editFlags(); }));
+  const r = readRemind(s.remind);
+  $('rNow').hidden = !r;
+  if (r) $('rText').textContent = remindText(r.act, r.at);
+  $('rSet').textContent = r ? 'Change reminder' : 'Set reminder';
+  if (marksOf !== s.name) { // another stock: empty boxes
+    marksOf = s.name; $('nText').value = '';
+    $('rAct').value = r?.act || 'watch'; $('rIn').value = r ? '' : '1d'; setWhen(r ? r.at : quickTime('1d'));
+  }
+  const list = readNotes(s.note);
+  $('notes').replaceChildren(...list.map((n, i) => {
+    const x = node('button', { type: 'button', textContent: '×' }); x.setAttribute('aria-label', 'Delete this note');
+    x.onclick = () => {
+      if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = 'Delete?'; setTimeout(() => { delete x.dataset.sure; x.textContent = '×'; }, 4000); return; }
+      edit(() => { s.note = writeNotes(list.filter((_, j) => j !== i)); });
+    };
+    return node('li', {}, node('div', {}, node('p', { textContent: n.text }), node('small', { textContent: [n.who, n.when].filter(Boolean).join(' · ') })), x);
+  }).reverse());
+}
+const QUICK = [['', 'On this date'], ['1h', 'In 1 hour'], ['1d', 'Tomorrow'], ['7d', 'In 1 week'], ['1m', 'In 1 month'], ['3m', 'In 3 months'], ['6m', 'In 6 months'], ['12m', 'In 1 year']];
+function quickTime(q) {
+  const n = new Date();
+  if (q === '1h') return +n + 3600000;
+  const d = /m$/.test(q) ? plusMonths(n, parseInt(q)) : new Date(n.getFullYear(), n.getMonth(), n.getDate() + parseInt(q));
+  return +new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 15);
+}
+function setWhen(t) {
+  const d = new Date(t), two = n => String(n).padStart(2, '0');
+  $('rDate').value = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); $('rTime').value = two(d.getHours()) + ':' + two(d.getMinutes());
+}
+function setUpMarks() {
+  $('rAct').append(...Object.entries(ACTS).map(([k, t]) => new Option(t, k)));
+  $('rIn').append(...QUICK.map(([k, t]) => new Option(t, k)));
+  $('sGroup').onchange = e => { const v = e.target.value; if (v === '\n') { marks(); newGroup(cur); } else moveTo(cur, v); };
+  $('fBtn').onclick = () => openMenu($('fBtn'), $('fMenu'));
+  $('sEdit').onclick = () => editOne('target');
+  for (const [id, k] of [['buy', 'buy'], ['target', 'target'], ['stop', 'stop'], ['time', 'time']]) { const box = $(id).parentNode; box.title = 'Press to change'; box.onclick = () => { if (cur?.preview) $('addThis').click(); else if (cur) editOne(k); }; }
+  $('fAdd').onclick = () => { const r = flagLine({ name: '', colour: Object.keys(COLOURS).find(c => ![...$('fRows').children].some(x => x.colour === c)) || 'Green' }); $('fRows').append(r); r.querySelector('input[type=text]').focus(); };
+  $('fForm').onsubmit = saveFlags; $('fCancel').onclick = () => $('flagDlg').close();
+  $('gForm').onsubmit = saveGroups; $('gStop').onclick = () => $('grpDlg').close(); $('gAdd').onclick = () => { const names = Object.keys(TINTS), r = groupLine({ name: '', colour: names[$('gRows').children.length % names.length], flag: '' }); $('gRows').append(r); r.querySelector('input[type=text]').focus(); };
+  $('oGroups').onclick = editGroups; $('oFlags').onclick = editFlags; $('oLook').onclick = pickLook; $('oFil').onclick = openFilters;
+  $('rIn').onchange = e => { if (e.target.value) setWhen(quickTime(e.target.value)); };
+  $('rDate').oninput = $('rTime').oninput = () => { $('rIn').value = ''; };
+  $('rForm').onsubmit = e => {
+    e.preventDefault();
+    const at = +new Date($('rDate').value + 'T' + ($('rTime').value || '09:15')), s = cur;
+    if (!(at > Date.now())) return $('rSay').textContent = 'Please choose a time that is still to come.';
+    askNotify();
+    $('rSay').textContent = window.Phone?.remind ? 'Saved. It pops up in the app, and as a notification when the app is closed.' : 'Saved. It pops up while the app is open, or as soon as you open it.';
+    setTimeout(() => { $('rSay').textContent = ''; }, 8000);
+    edit(() => { s.remind = remindText($('rAct').value, at); });
+  };
+  $('rDel').onclick = () => { const s = cur; edit(() => { s.remind = ''; }); };
+  $('nForm').onsubmit = e => {
+    e.preventDefault();
+    const text = $('nText').value.trim().slice(0, 1000), s = cur;
+    if (!text) return $('nText').focus();
+    const list = [...readNotes(s.note), { when: stampOf(Date.now()), who: (ME?.name || '').replace(/:/g, ''), text }];
+    if (writeNotes(list).length > 30000) return $('step').textContent = 'This stock has very many notes. Delete some old ones first.';
+    $('nText').value = '';
+    edit(() => { s.note = writeNotes(list); });
+  };
+  $('filShow').onclick = () => $('filDlg').close();
+  $('back').onclick = goHome;
+  $('popClose').onclick = () => $('pop').close();
+  $('pop').addEventListener('close', () => { quiet = Date.now() + 3600000; }); // closed without an answer: again in an hour, or on the next opening
+}
+
+// ---- Pop-up: reminders that are due, and stocks whose own time is over
+let quiet = 0;
+const askNotify = () => { try { if (window.Phone) Phone.askNotify?.(); else if (window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {}); } catch {} };
+const overKey = s => [s.name, s.date, s.time].join('|'), nearKey = (s, l) => [s.name, /under|risk/.test(l) ? s.stop : s.target, l].join('|');
+const keyOf = d => d.s.name + (d.r?.at || d.near || 'over');
+function dueNow() {
+  const now = Date.now(), seen = recall('over', []);
+  return stocks.flatMap(s => {
+    const r = readRemind(s.remind), t = timeLeft(s, new Date(now));
+    return [...(r && r.at <= now ? [{ s, r }] : []), ...(t.over && !seen.includes(overKey(s)) ? [{ s, over: true }] : []), ...levels(s).filter(l => !seen.includes(nearKey(s, l))).map(near => ({ s, near }))];
+  });
+}
+let told = new Set(), onPop = []; // what has been shown since the window opened, and what is on the pop-up now
+function checkDue() {
+  if (SET.popup === 'no' || !disk || writing || document.body.classList.contains('locked') || !stocks.length) return;
+  const list = dueNow(), keys = list.map(keyOf), fresh = list.filter(d => !told.has(keyOf(d)));
+  if (document.hidden) {
+    if (fresh.length && !window.Phone && window.Notification?.permission === 'granted') try { const n = new Notification('My Stocks', { body: fresh.map(title).join('\n') }); n.onclick = () => window.focus(); } catch {}
+    if (fresh.length) { keys.forEach(k => told.add(k)); quiet = 0; }
+    return;
+  }
+  if ($('pop').open) { // a price that moves a little out of the range again leaves the pop-up as it is
+    if (fresh.length || onPop.some(d => !d.near && !keys.includes(keyOf(d)))) after();
+    return;
+  }
+  const busy = $('dlg').open || $('setDlg').open || $('ask').open || document.querySelector('#flagDlg[open],#grpDlg[open],#colDlg[open],#filDlg[open]') || !$('hits').hidden || (/INPUT|TEXTAREA/.test(document.activeElement?.tagName) && document.activeElement.value);
+  if (busy || !list.length || (!fresh.length && Date.now() < quiet)) return;
+  popup(list);
+}
+const title = d => d.over ? 'Time over: ' + d.s.name : d.near ? LEVELS[d.near] + ': ' + d.s.name : ACTS[d.r.act] + ' ' + d.s.name;
+const LATER = [['1h', '1 hour'], ['1d', 'Tomorrow'], ['7d', '1 week'], ['1m', '1 month']];
+function popup(list) {
+  onPop = list; list.forEach(d => told.add(keyOf(d)));
+  $('popList').replaceChildren(...list.map(d => {
+    const s = d.s, q = quotes.get(s.name), n = readNotes(s.note).at(-1), c = flagOf(s);
+    const say = [d.over ? 'The time you gave this stock (' + s.time + ') has ended.' : d.near ? { there: 'The price has reached the target you wrote.', under: 'The price is at or below the stop loss you wrote.', near: 'The price is within ' + SET.near + '% of the target you wrote.', risk: 'The price is within ' + SET.near + '% of the stop loss you wrote.' }[d.near] : 'Your reminder for ' + stampOf(d.r.at) + '.', q ? 'Today price ' + money(q.price, q.currency) + '.' : '', s.buy != null ? 'Buying price ' + money(s.buy) + '.' : '', s.target != null ? 'Target ' + money(s.target) + '.' : '', s.stop != null ? 'Stop loss ' + money(s.stop) + '.' : ''].filter(Boolean).join(' ');
+    const b = (t, go, cls) => { const x = node('button', { type: 'button', className: 'btn' + (cls || ''), textContent: t }); x.onclick = go; return x; };
+    const done = () => { if (!d.r) { keepHere('over', [...recall('over', []).filter(k => stocks.some(x => overKey(x) === k || Object.keys(LEVELS).some(l => nearKey(x, l) === k))), ...(d.over ? [overKey(s)] : ({ there: ['there', 'near'], under: ['under', 'risk'] }[d.near] || [d.near]).map(l => nearKey(s, l)))]); after(); } else edit(() => { find(s).remind = ''; }).then(after); };
+    const later = node('select', {}, new Option('Later…', ''), ...LATER.map(([k, t]) => new Option(t, k))); later.setAttribute('aria-label', 'Remind me later');
+    later.onchange = () => { const at = quickTime(later.value); edit(() => { find(s).remind = remindText(d.r?.act || 'watch', at); }).then(() => { if (d.r) after(); else done(); }); };
+    return node('article', { className: d.over || /under|risk/.test(d.near) ? 'over' : d.near ? 'buy' : d.r.act }, node('h3', {}, ...(c ? [dot(c)] : []), title(d)), node('p', { textContent: say }), ...(n ? [node('p', { className: 'q', textContent: n.text })] : []),
+      node('div', {}, b('Done', done, ' go'), b('See chart', () => { $('pop').close(); openStock(find(s)); }), later));
+  }));
+  if (!$('pop').open) $('pop').showModal();
+}
+const find = s => stocks.find(x => x.name === s.name && x.row === s.row) || stocks.find(x => x.name === s.name) || s;
+function after() { const l = dueNow(); if (l.length) popup(l); else $('pop').close(); }
+
+// The phone itself shows what comes due while the app is closed (needs the app of version 13 or newer)
+function tellPhone() {
+  if (!window.Phone?.remind) return;
+  const now = Date.now(), list = SET.popup === 'no' ? [] : stocks.flatMap(s => {
+    const r = readRemind(s.remind), t = timeLeft(s, new Date(now)), n = readNotes(s.note).at(-1)?.text || '';
+    return [...(r && r.at > now ? [{ at: r.at, title: ACTS[r.act] + ' ' + s.name, text: n || 'Your reminder for ' + stampOf(r.at) }] : []), ...(t.end > now ? [{ at: t.end, title: 'Time over: ' + s.name, text: n || 'The time you gave this stock has ended.' }] : [])];
+  }).sort((a, b) => a.at - b.at).slice(0, 60);
+  const text = JSON.stringify(list);
+  if (text !== tellPhone.last) { tellPhone.last = text; try { Phone.remind(text); } catch {} }
+}
+
+// ---- Back: every window has it, and so has the stock on screen
+const WINDOWS = ['ask', 'pop', 'flagDlg', 'grpDlg', 'colDlg', 'filDlg', 'dlg', 'setDlg']; // the one on top first
+const changed = new Set(); // windows with typing that is not saved
+const clean = id => changed.delete(id), touched = id => changed.add(id);
+function goBack(id) {
+  const b = document.querySelector('[data-back=' + id + ']');
+  if (changed.has(id) && !b.dataset.sure) { // the first press only warns
+    b.dataset.sure = 1; b.textContent = 'Not saved. Leave?'; setTimeout(() => { delete b.dataset.sure; b.textContent = '‹ Back'; }, 4000); return;
+  }
+  delete b.dataset.sure; b.textContent = '‹ Back'; clean(id); $(id).close();
+}
+const small = matchMedia('(max-width:859px)'), trail = []; // stocks opened before this one
+function openStock(s) {
+  if (cur && cur !== s && cur.name !== s.name) { trail.push(cur.preview ? cur : cur.name); if (trail.length > 50) trail.shift(); }
+  document.body.classList.add('one'); show(s); showBack(); scrollTo(0, 0);
+}
+function goHome() { // on the phone to the list, on the laptop to the stock seen before
+  if (small.matches) { document.body.classList.remove('one'); scrollTo(0, 0); return; }
+  while (trail.length) { const x = trail.pop(), s = typeof x === 'string' ? stocks.find(o => o.name === x) : x; if (s) { show(s); break; } }
+  showBack();
+}
+function showBack() { $('back').textContent = small.matches ? '‹ All stocks' : '‹ Back'; $('back').hidden = !small.matches && !trail.length; }
+small.addEventListener('change', showBack);
+function setUpBack() {
+  document.querySelectorAll('[data-back]').forEach(b => { b.onclick = () => goBack(b.dataset.back); });
+  for (const id of ['dlg', 'flagDlg', 'grpDlg']) $(id).addEventListener('input', () => touched(id));
+  showBack();
+}
+
+// ---- The top of the page is one small line. Its rest opens under the mouse, or when the name is pressed, and closes by itself.
+let topTimer = 0, pinned = false;
+function openTop(on) { clearTimeout(topTimer); if (!on) pinned = false; $('top').classList.toggle('open', on); $('mini').setAttribute('aria-expanded', on || SET.top === 'full'); }
+function setUpTop() {
+  const top = $('top'), mouse = matchMedia('(hover:hover) and (pointer:fine)');
+  // only the name with the total and the clock open it, so that nothing drops down on the way to a button
+  for (const x of [$('mini'), $('hms').parentNode]) x.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && mouse.matches && SET.top === 'hover' && !closeMenusOpen()) { clearTimeout(topTimer); topTimer = setTimeout(() => openTop(true), 120); } });
+  top.addEventListener('pointerleave', e => { clearTimeout(topTimer); if (e.pointerType === 'mouse' && !pinned) topTimer = setTimeout(() => openTop(false), 350); });
+  $('panel').addEventListener('pointerenter', () => clearTimeout(topTimer));
+  $('mini').onclick = () => { if (SET.top === 'full') return change('top', 'hover'); const on = !top.classList.contains('open') || !pinned; openTop(on); pinned = on; };
+  addEventListener('pointerdown', e => { if (!top.contains(e.target)) openTop(false); });
+}
+const closeMenusOpen = () => !!document.querySelector('#top .menu:not([hidden])');
