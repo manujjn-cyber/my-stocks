@@ -1,9 +1,9 @@
 {
- "version": 27,
+ "version": 28,
  "level": 1,
  "files": {
-  "index.html": "ccaaa3a25b1eb686296283a08e9dd651f55099f4e55c9bf27a0a2216a5a26553",
-  "version.js": "26e125d77d8f8e8d51542aed1adcfe4dcbfd272ea0499491bb0113e9d38b5abf",
+  "index.html": "b64b1f01a04aa028727c2e884d15c324fe4f76c55b47501335301475f12db3af",
+  "version.js": "3de9a353de076b2b428fe6d5c17ee1a592c85eb4823033ae596c1d12b12b91f2",
   "core.js": "97e4aedea9268f855c6a5c31fb4ccdc1b2cacb94418ad88abec4efae659597ad",
   "auth.js": "9dcd714698a1e60ce5ff8df5a2c94bfda3da29273605f4d82c9ad168b487b9f9",
   "import.js": "e9e31c5ad7a45bafc268e8c57622a3b41b72db710ee33aba38695eee51cccea8",
@@ -12,7 +12,7 @@
   "chart.js": "c3cebfe857d835c1f2633fbafa818798624770c56a87d0fab4fb343748105cb8",
   "lists.js": "1a096e1ce2969d0b812f9b5fad907eba96c37d38dedae8bab51ec5d1de454c35",
   "news.js": "f507e81a547d47f1261bbd69c87df6c6cd44b83938761b00a1734f0c3f5a11ce",
-  "report.js": "de3b625c16e219acb8de9e46a640a552be54e8cec372897dc1f2f97b09582304",
+  "report.js": "924f19c4e341b275018fcb08664f5cdcc396053ff82e1379790e11da1ffa05a5",
   "bunny.js": "97a34c744ccb6e942741fa51bb982cc73ee0be504b9a0a47e99164a514e35cbd"
  },
  "app": "https://github.com/manujjn-cyber/my-stocks/releases"
