@@ -1,22 +1,23 @@
 {
- "version": 37,
+ "version": 38,
  "level": 1,
  "files": {
-  "index.html": "6671298dbc2613b8c1667ba022819fac07b17b72a9f9814e888b14c234896779",
-  "version.js": "69ea69441db6b62050f7649dd0e6c2453b0d41c38ff6ac6f218e3c0fde823852",
-  "core.js": "e17959b8e1c323d12ed6ff37f9bbc06c77ae77e0400bc45a23fe6d3c7fc094d9",
+  "index.html": "b771d0a7b9e54ee938c2a6fa7041f8e6ab23e21c831c8971fc2047bd5c6c77e8",
+  "version.js": "12845ff56bb0fa97646827710edb81ae59945fb238a5426f8e54396e4736a1ef",
+  "core.js": "aa6770de359bfe30315a93ad6a0a4818185c8aa7ec4aaa7d6918b3fea476fb6a",
   "auth.js": "9dcd714698a1e60ce5ff8df5a2c94bfda3da29273605f4d82c9ad168b487b9f9",
   "import.js": "c7a61cf8839338f1eb5874e45606d92f69ce768f74147bd6e6ab9ad3f3e92682",
   "sync.js": "c01fe6f968931646f6c5c2e34167359478bf4d1b268ddab5a294a51daf3c2b6c",
-  "settings.js": "b1fa5db5aed7f9742526c2c78b4bc2b54f3b42b184dced89a2740a3d50deab84",
+  "settings.js": "a338abf72a7c24a3cc7297d836ac3db8d280a751c330e3f6c3a2120f5f6a3303",
   "chart.js": "813060f029599d708f7aeafdca4c8a685c8bd146c2123aeacf1f47cde1b9673e",
-  "lists.js": "f53fd432dea1d5aa775e517d5f2d9b9845454641b8219e62a89d43e48df449fb",
+  "lists.js": "aabe3f91fa0bc4eed984aa3b582f9d529af90f2f1b5a3a5562c8baec6fd66dc4",
   "news.js": "55f7115365a4d9fb2ce86ce496764ced1949eadbd2fad056fff635adfb7bc5dc",
   "lots.js": "e048405415f5813efbf4e14964316f7b3f4c5b12455f5a5c0691cda3a1b463eb",
-  "suggest.js": "6b94a327d69abd64a08548c8526c1272ceeda619c53031307f6ce48f3141513d",
+  "suggest.js": "d15cd347a31911a1488be7e6638965e32607a8c59dad13fcb5d6a78329029562",
   "sites.js": "f386ad1e9e93892cf2079f6630651d1c6916b97ee380714ca9ea9569f817d98a",
   "report.js": "ae031fde9186bc4e20e609232f03fd6711090869678dd3038b34c4da0336c781",
-  "bunny.js": "97a34c744ccb6e942741fa51bb982cc73ee0be504b9a0a47e99164a514e35cbd"
+  "phone.js": "1041fd24fcdd68767875cfaab8f726e70eba7314efe7285508a70cb070cf51ed",
+  "bunny.js": "646f3adb938b2b776319fb42f9a75dc18f10add7de2b911541e5a8a98d986c62"
  },
  "app": "https://github.com/manujjn-cyber/my-stocks/releases"
 }
