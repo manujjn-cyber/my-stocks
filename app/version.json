@@ -1,21 +1,21 @@
 {
- "version": 35,
+ "version": 36,
  "level": 1,
  "files": {
-  "index.html": "7ca63d3083b68dbe81d4c7875d9d81e532970bf373769e9e58f501ba5b5cb8bf",
-  "version.js": "247430be07b8fa5c93feac73641d8660ee09dfe682e91f5c4f64c86d9f8dc9d3",
+  "index.html": "7c4c34ab44ce2f1de49a05789f511b1eb5868ec8b9be09f00d12e531a8d58368",
+  "version.js": "180393ebba00ce2222578c79f9fbe6420ad770d7ec4679ebeb715e69709225e1",
   "core.js": "e17959b8e1c323d12ed6ff37f9bbc06c77ae77e0400bc45a23fe6d3c7fc094d9",
   "auth.js": "9dcd714698a1e60ce5ff8df5a2c94bfda3da29273605f4d82c9ad168b487b9f9",
   "import.js": "c7a61cf8839338f1eb5874e45606d92f69ce768f74147bd6e6ab9ad3f3e92682",
   "sync.js": "c01fe6f968931646f6c5c2e34167359478bf4d1b268ddab5a294a51daf3c2b6c",
-  "settings.js": "1c0e33c69c5fb5fba593202be11c994a86b6a879cf6aa32f5c46773198f7fa32",
+  "settings.js": "9b83f1a21ff151552c230c11a093c1eac2a0d428b456a092135a9faf3d9d7400",
   "chart.js": "813060f029599d708f7aeafdca4c8a685c8bd146c2123aeacf1f47cde1b9673e",
-  "lists.js": "e5447293b61cfab6f090bfe8330425afa213f0da240b6d9bcf73256214dc0082",
+  "lists.js": "2689f50ac708598b37fd9c0894cb6b466e75aed89d68c86bd368f4285adee770",
   "news.js": "55f7115365a4d9fb2ce86ce496764ced1949eadbd2fad056fff635adfb7bc5dc",
   "lots.js": "e048405415f5813efbf4e14964316f7b3f4c5b12455f5a5c0691cda3a1b463eb",
   "suggest.js": "409937eef012cfd04266d26f72ea71f01cc8dbc823ff226bc07ed782f6fafb90",
   "sites.js": "f386ad1e9e93892cf2079f6630651d1c6916b97ee380714ca9ea9569f817d98a",
-  "report.js": "8400d75d65767f8c4a873be62b9996ed8b2805702fac2331ece9bd3d5d439719",
+  "report.js": "9b7a8e4f7581da1862f92b6663a9112920fc0fdf15a6e4e3f8d4fb4f28e68abb",
   "bunny.js": "97a34c744ccb6e942741fa51bb982cc73ee0be504b9a0a47e99164a514e35cbd"
  },
  "app": "https://github.com/manujjn-cyber/my-stocks/releases"
